@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SoundRoute · 音频路由</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" />
+            <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.7"
+              stroke-linecap="round" />
+          </svg>
+        </div>
+        <div>
+          <h1>SoundRoute</h1>
+          <p>多输出输入设备 · 按音频会话独立路由</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="status" class="status"><i></i><span>正在连接…</span></span>
+        <button id="refreshBtn" class="icon-btn" title="立即刷新" aria-label="立即刷新">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>输出设备</h2>
+            <p>点击设备，把当前所有音频会话切换到该设备</p>
+          </div>
+          <div class="live-dot"><i></i>实时检测</div>
+        </div>
+        <div id="deviceGrid" class="device-grid">
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+          <div class="skeleton"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>输入设备</h2>
+            <p>点击设备，把当前所有使用麦克风的音频会话切换到该设备</p>
+          </div>
+        </div>
+        <div id="inputGrid" class="device-grid">
+          <div class="skeleton"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>音频会话 <span id="appCount" class="count">0</span></h2>
+            <p>为每个音频会话单独指定输出设备；修改后如果没立刻变化，请暂停并重新播放。没找到音频会话？试试「手动添加」</p>
+          </div>
+          <div class="panel-tools">
+            <label class="switch" title="新音频会话出现时自动套用已保存的设备选择">
+              <input type="checkbox" id="autoApply">
+              <span class="track"><span class="knob"></span></span>
+              <span class="switch-label">记住并自动套用</span>
+            </label>
+            <button id="addProcessBtn" class="btn">+ 手动添加</button>
+            <button id="resetAllBtn" class="btn btn-ghost-danger">全部恢复默认</button>
+          </div>
+        </div>
+        <div id="appList" class="app-list"></div>
+        <div id="emptyState" class="empty-state hidden">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 9v6h4l5 4V5L8 9H4Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+              <path d="m17 9 4 6m0-6-4 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </div>
+          <h3>暂时没有音频会话</h3>
+          <p>播放任意音频或打开网页视频后，这里会自动出现对应的音频会话。</p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>路由规则保存在本地 <code>config.json</code></span>
+      <span>仅监听 127.0.0.1，不对外网开放</span>
+    </footer>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <div id="confirmOverlay" class="overlay hidden">
+    <div class="dialog">
+      <h3>恢复系统默认输出？</h3>
+      <p>将清除所有音频会话已保存的输出设备分配，让它们重新使用系统默认输出设备。</p>
+      <div class="dialog-actions">
+        <button id="confirmCancel" class="btn btn-ghost">取消</button>
+        <button id="confirmOk" class="btn btn-danger">确认恢复</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="addOverlay" class="overlay hidden">
+    <div class="dialog dialog-wide">
+      <h3>手动添加音频会话</h3>
+      <p>列表只显示可预置的音频会话。这里可以预置输出设备，但目标必须先播放过一次声音；受保护的系统会话无法设置。</p>
+      <div class="add-controls">
+        <input id="procSearch" type="search" placeholder="搜索音频会话名，如 chrome / game.exe" autocomplete="off">
+        <select id="addDeviceSelect" title="选择一个输出设备"></select>
+      </div>
+      <div id="procList" class="proc-list"></div>
+      <div class="dialog-actions">
+        <button id="addCancel" class="btn btn-ghost">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+
+</html>

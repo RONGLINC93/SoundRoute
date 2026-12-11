@@ -1,0 +1,7 @@
+{
+  "rules": {
+    "msedgewebview2.exe": "{0.0.0.00000000}.{8a2958ad-39d1-4038-9acd-9b4379a58ccb}"
+  },
+  "input_rules": {},
+  "auto_apply": true
+}
