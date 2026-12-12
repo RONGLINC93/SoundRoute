@@ -1,6 +1,6 @@
 """Windows 系统托盘图标与菜单（仅依赖 Python 标准库 ctypes）。
 
-菜单：访问网址、开机自启开关、退出。必须在主线程调用 show()，
+菜单：开机自启开关、退出；双击托盘图标重新打开窗口。必须在主线程调用 show()，
 因为它运行 Windows 消息循环；回调 on_exit 在另一个线程停止 HTTP 服务。
 """
 
@@ -116,7 +116,7 @@ _proto(user32.TrackPopupMenuEx, [W.HMENU, W.UINT, C.c_int, C.c_int, W.HWND, C.c_
 _proto(user32.DestroyMenu, [W.HMENU], W.BOOL)
 _proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
 
-_state: dict = {"url": "", "on_exit": None, "hwnd": None, "menu_text": "", "icon_bitmaps": []}
+_state: dict = {"url": "", "on_exit": None, "on_open": None, "hwnd": None, "icon_bitmaps": []}
 
 
 def _make_icon() -> W.HICON:
@@ -186,8 +186,6 @@ def _set_autostart(enabled: bool) -> None:
 
 def _show_menu(hwnd: W.HWND, x: int, y: int) -> int:
     menu = user32.CreatePopupMenu()
-    user32.AppendMenuW(menu, MF_STRING, ID_OPEN, _state["menu_text"])
-    user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
     flags = MF_STRING | (MF_CHECKED if _is_autostart() else 0)
     user32.AppendMenuW(menu, flags, ID_AUTOSTART, "开机自启")
     user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
@@ -247,7 +245,7 @@ def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> 
 
 def show(url: str, on_exit=None, on_open=None) -> None:
     """创建托盘图标并运行消息循环，直到用户选择「退出」。"""
-    _state.update(url=url, on_exit=on_exit, on_open=on_open, menu_text=f"打开 {url}")
+    _state.update(url=url, on_exit=on_exit, on_open=on_open)
 
     wc = WNDCLASSW()
     wc.style = 0

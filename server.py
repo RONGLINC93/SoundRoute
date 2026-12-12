@@ -715,7 +715,7 @@ def main() -> None:
             pass
         shutdown_event.set()
     else:
-        # 默认：套壳窗口；关闭窗口后服务驻留托盘，点托盘菜单可重新打开
+        # 默认：套壳窗口；关闭窗口后服务驻留托盘，双击托盘图标可重新打开
         threading.Thread(target=open_window, daemon=True).start()
         try:
             shutdown_event.wait()
