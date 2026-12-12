@@ -116,7 +116,7 @@
 
   function renderInputDevices() {
     const devices = state.input_devices || [];
-    const fp = JSON.stringify(devices.map((d) => [d.id, d.name, d.default, d.volume, d.muted]));
+    const fp = JSON.stringify(devices.map((d) => [d.id, d.name, d.default, d.assigned_count, d.volume, d.muted]));
     if (fp === inputFingerprint) return;
     inputFingerprint = fp;
 
@@ -127,7 +127,7 @@
 
     inputGrid.innerHTML = devices.map((d) => {
       const vol = Math.max(0, Math.min(100, Number(d.volume ?? 100)));
-      const meta = d.muted ? "已静音" : "";
+      const meta = [d.muted ? "已静音" : "", d.assigned_count ? `${d.assigned_count} 个音频会话已指定` : ""].filter(Boolean).join(" · ");
       return `
       <div class="device-card ${d.default ? "active" : ""}" data-device="${escapeHtml(d.id)}" title="点击：把全部使用麦克风的音频会话切到 ${escapeHtml(d.name)}">
         <div class="dev-icon ${d.default ? "speaker" : ""}">${micSvg(d.muted)}</div>
@@ -391,6 +391,7 @@
           session.input_name = dev ? dev.name : "系统默认输入";
         }
         toast(`${escapeHtml(session?.name || `PID ${pid}`)} 输入设备 → <b>${escapeHtml(dev?.name || "系统默认输入")}</b>`, "success");
+        await load();
       } catch (err) {
         toast(`输入设备设置失败：${escapeHtml(err.message)}`, "error");
         e.target.value = session?.input_device || "";

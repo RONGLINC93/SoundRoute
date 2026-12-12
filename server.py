@@ -167,9 +167,13 @@ def build_state(apply_rules: bool = True) -> dict:
         for d in devices:
             d["assigned_count"] = sum(1 for s in sessions if s["device_id"] == d["id"])
 
+        input_devices = state.get("input_devices", [])
+        for d in input_devices:
+            d["assigned_count"] = sum(1 for s in sessions if s["input_device"] == d["id"])
+
         return {
             "devices": devices,
-            "input_devices": state.get("input_devices", []),
+            "input_devices": input_devices,
             "sessions": sessions,
             "rules": cfg["rules"],
             "input_rules": cfg["input_rules"],
