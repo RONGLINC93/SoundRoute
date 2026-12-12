@@ -688,6 +688,8 @@ def main() -> None:
             return
         try:
             import shell
+            if shell.show():
+                return
             proc = shell.launch(url)
             print(f"  已打开套壳窗口（{shell.find_browser()}）")
             shell.wait(proc, url)

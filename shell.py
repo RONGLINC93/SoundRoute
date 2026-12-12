@@ -98,6 +98,20 @@ def wait(proc: subprocess.Popen, url: str) -> None:
         time.sleep(0.5)
 
 
+def show() -> bool:
+    """若窗口已存在则置前显示并返回 True，否则返回 False。"""
+    windows = _app_windows()
+    if not windows:
+        return False
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    SW_RESTORE = 9
+    for hwnd in windows:
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+        user32.SetForegroundWindow(hwnd)
+    return True
+
+
 def close_window() -> None:
     """关闭套壳窗口（服务继续在托盘运行）。"""
     if sys.platform != "win32":
