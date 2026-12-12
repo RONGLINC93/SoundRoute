@@ -82,7 +82,7 @@ python -m pip install pyinstaller
 pyinstaller --noconfirm --clean SoundRoute.spec
 ```
 
-生成 `dist\SoundRoute.exe`（单文件、无控制台窗口）。图标使用 `app.ico`（蓝色扬声器）；Web 页面已打包进 exe；`config.json` 会在首次修改设置时生成到 exe 同目录，与源码目录的配置互不影响。
+生成 `dist\SoundRoute.exe`（单文件、无控制台窗口）。exe 文件图标、套壳窗口图标与网页图标统一使用 `app.ico`（蓝色扬声器，网页侧为 `web/favicon.ico`）；Web 页面已打包进 exe；`config.json` 会在首次修改设置时生成到 exe 同目录，与源码目录的配置互不影响。
 
 ## 项目结构
 
@@ -95,7 +95,7 @@ SoundRoute/
 ├── config.json        # 本地路由规则
 ├── app.ico            # 应用图标
 ├── SoundRoute.spec    # PyInstaller 打包配置
-├── web/               # 前端页面（index.html / app.js / style.css）
+├── web/               # 前端页面（index.html / app.js / style.css / favicon.ico）
 ├── 启动工具.vbs       # 无控制台窗口启动（推荐）
 └── 启动工具.bat       # Windows 一键启动脚本（无窗口）
 ```
