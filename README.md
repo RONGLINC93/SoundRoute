@@ -75,11 +75,10 @@ python server.py --no-tray
 
 ## 编译 exe
 
-安装 PyInstaller 后在项目目录执行（使用仓库自带的 `SoundRoute.spec`）：
+在项目目录执行（未安装 PyInstaller 时脚本会自动安装，使用仓库自带的 `SoundRoute.spec`）：
 
 ```bat
-python -m pip install pyinstaller
-pyinstaller --noconfirm --clean SoundRoute.spec
+python build.py
 ```
 
 生成 `dist\SoundRoute.exe`（单文件、无控制台窗口）。exe 文件图标、套壳窗口图标与网页图标统一使用 `app.ico`（蓝色扬声器，网页侧为 `web/favicon.ico`）；Web 页面已打包进 exe；`config.json` 会在首次修改设置时生成到 exe 同目录，与源码目录的配置互不影响。
@@ -92,6 +91,7 @@ SoundRoute/
 ├── shell.py           # 套壳窗口（Edge/Chrome --app）
 ├── tray.py            # Windows 系统托盘图标与菜单（ctypes）
 ├── audio_core.py      # Windows 音频设备/会话的 ctypes 封装
+├── build.py           # 一键编译 exe（自动安装 PyInstaller）
 ├── config.json        # 本地路由规则
 ├── app.ico            # 应用图标
 ├── SoundRoute.spec    # PyInstaller 打包配置
