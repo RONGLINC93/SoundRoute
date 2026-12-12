@@ -10,6 +10,19 @@
   const refreshBtn = $("#refreshBtn");
   const autoApply = $("#autoApply");
   const appCount = $("#appCount");
+  const authBadge = $("#authBadge");
+  const authBtn = $("#authBtn");
+  const authOverlay = $("#authOverlay");
+  const authPassword = $("#authPassword");
+  const authPassword2 = $("#authPassword2");
+  const authError = $("#authError");
+
+  let authConfigured = false;
+  let authAuthenticated = false;
+  let authLocal = false;
+  let authMode = "login";
+  let authResolver = null;
+  let authPromise = null;
 
   let state = null;
   let deviceFingerprint = "";
@@ -36,17 +49,111 @@
     statusEl.querySelector("span").textContent = text;
   }
 
-  async function api(path, body) {
+  async function api(path, body, retried = false) {
     const options = body === undefined
       ? { method: "GET" }
       : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
     const response = await fetch(path, options);
     const data = await response.json().catch(() => ({ ok: false, error: "响应解析失败" }));
+    if (response.status === 401 && data.auth_required && !retried) {
+      const ok = await openAuth(data.configured ? "login" : "setup");
+      if (ok) return api(path, body, true);
+      throw new Error("需要管理密码才能操作");
+    }
     if (!response.ok || data.ok === false) {
       throw new Error(data.error || `请求失败 (${response.status})`);
     }
     return data;
   }
+
+  function renderAuth() {
+    document.body.classList.toggle("read-only", !authAuthenticated);
+    authBadge.classList.toggle("unlocked", authAuthenticated);
+    authBadge.textContent = authLocal ? "本机已解锁" : (authAuthenticated ? "管理已解锁" : "只读模式");
+    authBtn.classList.toggle("hidden", authLocal);
+    authBtn.textContent = authAuthenticated ? "退出登录" : (authConfigured ? "登录" : "设置密码");
+  }
+
+  async function loadAuthStatus() {
+    try {
+      const data = await api("/api/auth-status");
+      authConfigured = !!data.configured;
+      authLocal = !!data.local;
+      authAuthenticated = !!data.authenticated;
+      renderAuth();
+    } catch (err) {
+      // 连接失败时保持只读，不影响查看
+    }
+  }
+
+  function openAuth(mode) {
+    if (authPromise) return authPromise;
+    authMode = mode;
+    $("#authTitle").textContent = mode === "setup" ? "设置管理密码" : "输入管理密码";
+    $("#authDesc").textContent = mode === "setup"
+      ? "首次使用请设置管理密码，之后修改设置需输入该密码；仅查看无需登录。"
+      : "输入管理密码后即可修改设备与路由设置；仅查看无需登录。";
+    authPassword2.classList.toggle("hidden", mode !== "setup");
+    authPassword.value = "";
+    authPassword2.value = "";
+    authError.textContent = "";
+    authOverlay.classList.remove("hidden");
+    authPassword.focus();
+    authPromise = new Promise((resolve) => { authResolver = resolve; });
+    return authPromise;
+  }
+
+  function closeAuth(result) {
+    authOverlay.classList.add("hidden");
+    authPromise = null;
+    const resolve = authResolver;
+    authResolver = null;
+    if (resolve) resolve(result);
+  }
+
+  async function submitAuth() {
+    const password = authPassword.value;
+    if (!password) { authError.textContent = "请输入管理密码"; return; }
+    if (authMode === "setup") {
+      if (password.length < 6) { authError.textContent = "密码至少 6 位"; return; }
+      if (password !== authPassword2.value) { authError.textContent = "两次输入的密码不一致"; return; }
+    }
+    const path = authMode === "setup" ? "/api/auth-setup" : "/api/auth-login";
+    $("#authOk").disabled = true;
+    try {
+      await api(path, { password });
+      authConfigured = true;
+      authAuthenticated = true;
+      renderAuth();
+      closeAuth(true);
+      toast(authMode === "setup" ? "管理密码已设置，已解锁操作" : "已登录，可以修改设置", "success");
+    } catch (err) {
+      authError.textContent = err.message;
+    } finally {
+      $("#authOk").disabled = false;
+    }
+  }
+
+  $("#authOk").addEventListener("click", submitAuth);
+  $("#authCancel").addEventListener("click", () => closeAuth(false));
+  authOverlay.addEventListener("click", (e) => { if (e.target === authOverlay) closeAuth(false); });
+  authPassword.addEventListener("keydown", (e) => { if (e.key === "Enter") submitAuth(); });
+  authPassword2.addEventListener("keydown", (e) => { if (e.key === "Enter") submitAuth(); });
+
+  authBtn.addEventListener("click", async () => {
+    if (authAuthenticated) {
+      try {
+        await api("/api/auth-logout", {});
+        authAuthenticated = false;
+        renderAuth();
+        toast("已退出登录，当前为只读模式", "info");
+      } catch (err) {
+        toast(`退出失败：${escapeHtml(err.message)}`, "error");
+      }
+      return;
+    }
+    openAuth(authConfigured ? "login" : "setup");
+  });
 
   async function load(showSpinner = false) {
     if (showSpinner) refreshBtn.classList.add("spin");
@@ -657,6 +764,8 @@
     } finally { busy = false; }
   });
 
+  renderAuth();
+  loadAuthStatus();
   load(true);
   setInterval(() => { if (!busy && !volumeDragging && !document.hidden) load(); }, 2500);
 })();

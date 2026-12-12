@@ -1,10 +1,13 @@
-"""SoundRoute 音频路由本地服务：提供静态界面与音频路由 API。仅使用 Python 标准库。"""
+"""SoundRoute 音频路由服务：提供静态界面与音频路由 API。仅使用 Python 标准库。"""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import mimetypes
 import os
+import secrets
 import socket
 import sys
 import threading
@@ -20,10 +23,14 @@ ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
 CONFIG_PATH = ROOT / "config.json"
 
-DEFAULT_CONFIG = {"rules": {}, "input_rules": {}, "auto_apply": True}
+DEFAULT_CONFIG = {"rules": {}, "input_rules": {}, "auto_apply": True, "auth": None}
+SESSION_TTL = 7 * 24 * 3600
+SESSION_COOKIE = "sr_session"
 _applied_cache: dict[tuple[int, str], float] = {}
 _applied_input_cache: dict[tuple[int, str], float] = {}
 _state_lock = threading.Lock()
+_sessions: dict[str, float] = {}
+_login_attempts: dict[str, tuple[int, float]] = {}
 
 
 def load_config() -> dict:
@@ -31,13 +38,21 @@ def load_config() -> dict:
         data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         rules = data.get("rules")
         input_rules = data.get("input_rules")
+        auth = data.get("auth")
+        if not isinstance(auth, dict) or not isinstance(auth.get("salt"), str) or not isinstance(auth.get("hash"), str):
+            auth = None
         return {
             "rules": rules if isinstance(rules, dict) else {},
             "input_rules": input_rules if isinstance(input_rules, dict) else {},
             "auto_apply": bool(data.get("auto_apply", True)),
+            "auth": auth,
         }
     except (OSError, ValueError):
         return dict(DEFAULT_CONFIG)
+
+
+def _password_hash(password: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 200_000).hex()
 
 
 def save_config(cfg: dict) -> None:
@@ -190,21 +205,65 @@ class Handler(BaseHTTPRequestHandler):
             return
         print(f"[{self.address_string()}] {fmt % args}")
 
-    def _send(self, status: int, payload: bytes, content_type: str) -> None:
+    def _send(self, status: int, payload: bytes, content_type: str, extra_headers: list[tuple[str, str]] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in extra_headers or ():
+            self.send_header(name, value)
         self.end_headers()
         try:
             self.wfile.write(payload)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def _json(self, data, status: int = 200) -> None:
+    def _json(self, data, status: int = 200, extra_headers: list[tuple[str, str]] | None = None) -> None:
         payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self._send(status, payload, "application/json; charset=utf-8")
+        self._send(status, payload, "application/json; charset=utf-8", extra_headers)
+
+    def _cookie_token(self) -> str:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == SESSION_COOKIE:
+                return value
+        return ""
+
+    def _session_valid(self) -> bool:
+        token = self._cookie_token()
+        if not token:
+            return False
+        expiry = _sessions.get(token)
+        if not expiry:
+            return False
+        if expiry < time.time():
+            _sessions.pop(token, None)
+            return False
+        return True
+
+    def _client_ip(self) -> str:
+        return self.client_address[0] if self.client_address else ""
+
+    def _is_loopback(self) -> bool:
+        ip = self._client_ip()
+        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _login_throttled(self) -> bool:
+        ip = self._client_ip()
+        count, start = _login_attempts.get(ip, (0, 0.0))
+        now = time.time()
+        if now - start > 60:
+            count, start = 0, now
+        if count >= 10:
+            _login_attempts[ip] = (count + 1, start)
+            return True
+        _login_attempts[ip] = (count + 1, start)
+        return False
+
+    @staticmethod
+    def _session_header(token: str) -> list[tuple[str, str]]:
+        return [("Set-Cookie", f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}")]
 
     def _body(self) -> dict:
         try:
@@ -227,6 +286,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ping":
             self._json({"ok": True, "time": time.time()})
             return
+        if path == "/api/auth-status":
+            self._json({
+                "ok": True,
+                "configured": bool(cfg.get("auth")),
+                "authenticated": self._is_loopback() or self._session_valid(),
+                "local": self._is_loopback(),
+            })
+            return
         if path == "/api/processes":
             try:
                 self._json({"ok": True, "processes": audio.list_processes()})
@@ -240,6 +307,54 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+
+        if path == "/api/auth-setup":
+            body = self._body()
+            if cfg.get("auth"):
+                return self._json({"ok": False, "error": "管理密码已设置"}, 400)
+            password = str(body.get("password") or "")
+            if len(password) < 6:
+                return self._json({"ok": False, "error": "密码至少 6 位"}, 400)
+            salt = secrets.token_hex(16)
+            cfg["auth"] = {"salt": salt, "hash": _password_hash(password, salt)}
+            save_config(cfg)
+            _login_attempts.pop(self._client_ip(), None)
+            token = secrets.token_urlsafe(32)
+            _sessions[token] = time.time() + SESSION_TTL
+            return self._json({"ok": True, "authenticated": True}, extra_headers=self._session_header(token))
+
+        if path == "/api/auth-login":
+            if self._login_throttled():
+                return self._json({"ok": False, "error": "尝试次数过多，请稍后再试"}, 429)
+            body = self._body()
+            password = str(body.get("password") or "")
+            auth = cfg.get("auth")
+            if not auth:
+                return self._json({"ok": False, "error": "尚未设置管理密码"}, 400)
+            if not hmac.compare_digest(_password_hash(password, auth["salt"]), auth["hash"]):
+                return self._json({"ok": False, "error": "管理密码错误"}, 401)
+            _login_attempts.pop(self._client_ip(), None)
+            token = secrets.token_urlsafe(32)
+            _sessions[token] = time.time() + SESSION_TTL
+            return self._json({"ok": True, "authenticated": True}, extra_headers=self._session_header(token))
+
+        if path == "/api/auth-logout":
+            token = self._cookie_token()
+            if token:
+                _sessions.pop(token, None)
+            return self._json(
+                {"ok": True},
+                extra_headers=[("Set-Cookie", f"{SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")],
+            )
+
+        if not self._is_loopback() and not self._session_valid():
+            return self._json({
+                "ok": False,
+                "error": "需要管理密码才能操作",
+                "auth_required": True,
+                "configured": bool(cfg.get("auth")),
+            }, 401)
+
         body = self._body()
         try:
             if path == "/api/route":
@@ -483,24 +598,60 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, target.read_bytes(), mime)
 
 
+class DualStackServer(ThreadingHTTPServer):
+    """IPv6 套接字同时接受 IPv4 映射连接，用一个端口监听 IPv4 + IPv6。"""
+
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
 def find_port(preferred: int = 8787) -> int:
     for port in range(preferred, preferred + 30):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        for family, addr in ((socket.AF_INET6, ("::", port)), (socket.AF_INET, ("0.0.0.0", port))):
             try:
-                s.bind(("127.0.0.1", port))
-                return port
+                with socket.socket(family, socket.SOCK_STREAM) as s:
+                    if family == socket.AF_INET6:
+                        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                    s.bind(addr)
+                    return port
             except OSError:
                 continue
     raise OSError("找不到可用端口")
 
 
+def _local_ips() -> list[str]:
+    ips: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not ip.startswith("127."):
+                ips.append(ip)
+    except OSError:
+        pass
+    return ips
+
+
+def _make_server(port: int) -> ThreadingHTTPServer:
+    try:
+        return DualStackServer(("::", port), Handler)
+    except OSError:
+        return ThreadingHTTPServer(("0.0.0.0", port), Handler)
+
+
 def main() -> None:
     port = find_port()
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = _make_server(port)
     url = f"http://127.0.0.1:{port}/"
     print("=" * 60)
     print("  SoundRoute · 音频路由")
-    print(f"  界面地址: {url}")
+    print(f"  本机地址: {url}")
+    print(f"  IPv6 地址: http://[::1]:{port}/")
+    for ip in _local_ips():
+        print(f"  局域网地址: http://{ip}:{port}/")
+    print("  首次使用需设置管理密码；未登录只能查看，不能操作。")
     print("  关闭窗口即可退出。")
     print("=" * 60)
     if "--no-browser" not in sys.argv and not os.environ.get("SOUNDSOURCE_NO_BROWSER"):

@@ -25,6 +25,8 @@
         </div>
       </div>
       <div class="top-actions">
+        <span id="authBadge" class="auth-badge">只读模式</span>
+        <button id="authBtn" class="btn btn-ghost auth-btn" title="设置或输入管理密码">登录</button>
         <span id="status" class="status"><i></i><span>正在连接…</span></span>
         <button id="refreshBtn" class="icon-btn" title="立即刷新" aria-label="立即刷新">
           <svg viewBox="0 0 24 24" fill="none">
@@ -95,11 +97,27 @@
 
     <footer>
       <span>路由规则保存在本地 <code>config.json</code></span>
-      <span>仅监听 127.0.0.1，不对外网开放</span>
+      <span>监听 IPv4 / IPv6 · 修改设置需管理密码</span>
     </footer>
   </div>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <div id="authOverlay" class="overlay hidden">
+    <div class="dialog">
+      <h3 id="authTitle">设置管理密码</h3>
+      <p id="authDesc">首次使用请设置管理密码，之后修改设置需输入该密码；仅查看无需登录。</p>
+      <div class="auth-fields">
+        <input id="authPassword" type="password" placeholder="管理密码（至少 6 位）" autocomplete="current-password">
+        <input id="authPassword2" type="password" placeholder="再次输入密码" autocomplete="new-password" class="hidden">
+      </div>
+      <div id="authError" class="auth-error"></div>
+      <div class="dialog-actions">
+        <button id="authCancel" class="btn btn-ghost">取消</button>
+        <button id="authOk" class="btn">确定</button>
+      </div>
+    </div>
+  </div>
 
   <div id="confirmOverlay" class="overlay hidden">
     <div class="dialog">

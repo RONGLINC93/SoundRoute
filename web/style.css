@@ -86,6 +86,21 @@ body {
 .icon-btn.spin svg { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.auth-badge {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 11px; border-radius: 999px;
+  border: 1px solid rgba(255, 180, 80, .4);
+  background: rgba(255, 180, 80, .1);
+  color: #ffc978; font-size: 12px; white-space: nowrap;
+}
+.auth-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ffb44f; }
+.auth-badge.unlocked { border-color: rgba(53, 211, 154, .4); background: rgba(53, 211, 154, .1); color: var(--green); }
+.auth-badge.unlocked::before { background: var(--green); box-shadow: 0 0 10px var(--green); }
+.auth-btn { padding: 7px 12px; white-space: nowrap; }
+
+body.read-only .device-card,
+body.read-only .app-row { cursor: default; }
+
 .panel {
   background: linear-gradient(180deg, rgba(24, 33, 49, .96), rgba(19, 26, 39, .96));
   border: 1px solid var(--line);
@@ -396,6 +411,16 @@ footer code { color: #8fa6c9; }
   font-size: 12.5px; font-family: inherit;
 }
 .add-controls input:focus, .add-controls select:focus { border-color: var(--accent); outline: none; }
+
+.auth-fields { display: flex; flex-direction: column; gap: 9px; margin-bottom: 10px; }
+.auth-fields input {
+  width: 100%; padding: 9px 11px;
+  border-radius: 8px; border: 1px solid var(--line);
+  background: #111927; color: var(--text);
+  font-size: 13px; font-family: inherit;
+}
+.auth-fields input:focus { border-color: var(--accent); outline: none; }
+.auth-error { min-height: 17px; color: var(--red); font-size: 12px; margin-bottom: 10px; }
 .add-controls select {
   min-width: 180px; max-width: 230px;
   padding: 8px 10px;
