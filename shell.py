@@ -39,7 +39,7 @@ def profile_dir() -> Path:
 def launch(url: str, width: int = 1120, height: int = 860) -> subprocess.Popen:
     exe = find_browser()
     if not exe:
-        raise RuntimeError("未找到 Edge 或 Chrome，无法打开套壳窗口；请用 --desktop 或 --browser")
+        raise RuntimeError("未找到 Edge 或 Chrome，无法打开套壳窗口；请用 --browser 改用浏览器")
     profile = profile_dir()
     profile.mkdir(parents=True, exist_ok=True)
     args = [

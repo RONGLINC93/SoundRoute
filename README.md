@@ -11,7 +11,6 @@ SoundRoute 是一个 Windows 本地音频路由工具。它通过 Web 界面管�
 - “全部恢复默认”清除已保存的路由规则。
 - 同时监听外网 IPv4 与 IPv6；任何人可查看状态，修改需管理密码。
 - 系统托盘图标：菜单可打开网址、设置开机自启、退出程序。
-- 可选原生桌面界面（tkinter）：`python server.py --desktop`，设备卡片同样支持滚轮调音量。
 
 ## 环境要求
 
@@ -44,19 +43,13 @@ python server.py
 python server.py --browser
 ```
 
-如果改用 tkinter 原生桌面窗口：
-
-```bat
-python server.py --desktop
-```
-
 如果不想显示托盘图标（例如后台脚本运行）：
 
 ```bat
 python server.py --no-tray
 ```
 
-关闭套壳窗口 / 桌面窗口，或使用托盘「退出」，即可退出。
+关闭套壳窗口，或使用托盘「退出」，即可退出。
 
 ## 配置
 
@@ -85,7 +78,6 @@ python server.py --no-tray
 SoundRoute/
 ├── server.py          # 本地 HTTP 服务与 API
 ├── shell.py           # 套壳窗口（Edge/Chrome --app）
-├── desktop.py         # tkinter 原生桌面界面（可选）
 ├── tray.py            # Windows 系统托盘图标与菜单（ctypes）
 ├── audio_core.py      # Windows 音频设备/会话的 ctypes 封装
 ├── config.json        # 本地路由规则

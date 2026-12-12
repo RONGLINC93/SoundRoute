@@ -678,18 +678,7 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001
             print(f"[tray] 托盘启动失败: {exc}")
 
-    if "--desktop" in sys.argv:
-        try:
-            import desktop
-            desktop.run(url, shutdown_event=shutdown_event,
-                        on_close=lambda: (stop_server(), _request_tray_exit()))
-        except Exception as exc:  # noqa: BLE001
-            print(f"[desktop] 桌面界面启动失败: {exc}，请去掉 --desktop 用浏览器访问。")
-            try:
-                server_thread.join()
-            except KeyboardInterrupt:
-                pass
-    elif "--browser" in sys.argv:
+    if "--browser" in sys.argv:
         if "--no-browser" not in sys.argv and not os.environ.get("SOUNDSOURCE_NO_BROWSER"):
             threading.Timer(0.8, lambda: webbrowser.open(url)).start()
         try:
