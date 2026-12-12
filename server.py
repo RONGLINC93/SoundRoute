@@ -68,6 +68,17 @@ def save_config(cfg: dict) -> None:
 cfg = load_config()
 
 
+def reset_auth() -> None:
+    """清除管理密码与登录会话；路由规则保持不变。"""
+    global cfg
+    with _state_lock:
+        cfg["auth"] = None
+        _sessions.clear()
+        _login_attempts.clear()
+    save_config(cfg)
+    print("[auth] 管理密码已重置；下次远程修改时需重新设置。")
+
+
 def _valid_device(device_id: str, devices: list[dict]) -> bool:
     return any(d["id"] == device_id for d in devices)
 
@@ -741,7 +752,7 @@ def main() -> None:
     for ip in ipv4_ips:
         print(f"  局域网地址: http://{ip}:{port}/")
     print("  本机访问无需登录；局域网/外网访问需管理密码，未登录只能查看。")
-    print("  托盘菜单可显示窗口、按地址显示浏览器、设置开机自启、退出。")
+    print("  托盘菜单可显示窗口、按地址显示浏览器、设置开机自启、重置管理密码、退出。")
     print("=" * 60)
 
     shutdown_event = threading.Event()
@@ -797,6 +808,7 @@ def main() -> None:
                 url,
                 on_exit=stop_server,
                 on_open=lambda: threading.Thread(target=open_shell_window, daemon=True).start(),
+                on_reset_auth=reset_auth,
                 browser_items=browser_items,
             ), daemon=True).start()
         except Exception as exc:  # noqa: BLE001
