@@ -649,6 +649,14 @@ def _request_tray_exit():
         print(f"[tray] 退出托盘失败: {exc}")
 
 
+def _close_shell_window():
+    try:
+        import shell
+        shell.close_window()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[shell] 关闭窗口失败: {exc}")
+
+
 def main() -> None:
     port = find_port()
     server = _make_server(port)
@@ -715,6 +723,7 @@ def main() -> None:
             pass
         stop_server()
         _request_tray_exit()
+        _close_shell_window()
     server.shutdown()
     server.server_close()
 
