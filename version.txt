@@ -1,0 +1,33 @@
+# UTF-8
+#
+# PyInstaller 版本资源，字段见 dist/SoundRoute.exe 属性 → 详细信息
+#
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(1, 0, 0, 0),
+    prodvers=(1, 0, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+          StringStruct('CompanyName', 'RONGLINC93'),
+          StringStruct('FileDescription', 'SoundRoute · 音频路由'),
+          StringStruct('FileVersion', '1.0.0.0'),
+          StringStruct('InternalName', 'SoundRoute'),
+          StringStruct('LegalCopyright', 'Copyright (C) RONGLINC93'),
+          StringStruct('OriginalFilename', 'SoundRoute.exe'),
+          StringStruct('ProductName', 'SoundRoute'),
+          StringStruct('ProductVersion', '1.0.0.0'),
+        ])
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
