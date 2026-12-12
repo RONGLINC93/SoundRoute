@@ -199,7 +199,11 @@ def _show_menu(hwnd: W.HWND, x: int, y: int) -> int:
 
 def _handle_command(cmd: int, hwnd: W.HWND) -> None:
     if cmd == ID_OPEN:
-        webbrowser.open(_state["url"])
+        callback = _state.get("on_open")
+        if callback:
+            callback()
+        else:
+            webbrowser.open(_state["url"])
     elif cmd == ID_AUTOSTART:
         _set_autostart(not _is_autostart())
     elif cmd == ID_EXIT:
@@ -241,9 +245,9 @@ def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> 
     return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
 
-def show(url: str, on_exit=None) -> None:
+def show(url: str, on_exit=None, on_open=None) -> None:
     """创建托盘图标并运行消息循环，直到用户选择「退出」。"""
-    _state.update(url=url, on_exit=on_exit, menu_text=f"打开 {url}")
+    _state.update(url=url, on_exit=on_exit, on_open=on_open, menu_text=f"打开 {url}")
 
     wc = WNDCLASSW()
     wc.style = 0

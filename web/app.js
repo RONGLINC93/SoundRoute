@@ -483,62 +483,6 @@
     } finally { busy = false; }
   });
 
-  // 设备卡片上滚动滚轮调整音量（输出/输入通用）
-  function paintDeviceVolume(grid, devId, volume) {
-    const slider = [...grid.querySelectorAll(".vol-slider")].find((el) => el.dataset.device === devId);
-    if (!slider) return;
-    slider.value = volume;
-    slider.style.setProperty("--fill", `${volume}%`);
-    slider.title = `音量 ${volume}%`;
-    const valueEl = slider.closest(".device-card")?.querySelector(".vol-value");
-    if (valueEl) valueEl.textContent = `${volume}%`;
-  }
-
-  function bindCardWheel(grid, getDevices) {
-    let timer = null;
-    const pending = new Map();
-    grid.addEventListener("wheel", (e) => {
-      const card = e.target.closest(".device-card");
-      if (!card) return;
-      const slider = card.querySelector(".vol-slider");
-      if (!slider || slider.disabled) return;
-      e.preventDefault();
-      const cur = Number(slider.value);
-      const next = Math.max(0, Math.min(100, cur + (e.deltaY < 0 ? 5 : -5)));
-      if (next === cur) return;
-      paintDeviceVolume(grid, slider.dataset.device, next);
-      pending.set(slider.dataset.device, next);
-      volumeDragging = true;
-      clearTimeout(timer);
-      timer = setTimeout(commit, 150);
-    }, { passive: false });
-
-    async function commit() {
-      if (!pending.size) return;
-      const batch = [...pending.entries()];
-      pending.clear();
-      try {
-        await Promise.all(batch.map(async ([devId, volume]) => {
-          try {
-            await api("/api/device-volume", { device_id: devId, volume });
-            const dev = getDevices().find((d) => d.id === devId);
-            if (dev) dev.volume = volume;
-            paintDeviceVolume(grid, devId, volume);
-          } catch (err) {
-            toast(`设备音量设置失败：${escapeHtml(err.message)}`, "error");
-            const dev = getDevices().find((d) => d.id === devId);
-            paintDeviceVolume(grid, devId, dev ? dev.volume : 100);
-          }
-        }));
-      } finally {
-        volumeDragging = false;
-      }
-    }
-  }
-
-  bindCardWheel(deviceGrid, () => state?.devices || []);
-  bindCardWheel(inputGrid, () => state?.input_devices || []);
-
   appList.addEventListener("change", async (e) => {
     if (e.target.matches(".input-select")) {
       if (busy) return;
