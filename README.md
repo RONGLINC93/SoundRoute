@@ -10,6 +10,7 @@ SoundRoute 是一个 Windows 本地音频路由工具。它通过浏览器界面
 - 手动添加会话、调节会话/设备音量、静音控制。
 - “全部恢复默认”清除已保存的路由规则。
 - 同时监听外网 IPv4 与 IPv6；任何人可查看状态，修改需管理密码。
+- 系统托盘图标：菜单可打开网址、设置开机自启、退出程序。
 - 本地 Web 界面，无需额外前端构建步骤。
 
 ## 环境要求
@@ -31,13 +32,25 @@ python server.py
 
 **本机访问（`127.0.0.1` / `::1`）无需登录，可直接操作。** 通过局域网 / 外网 IP 访问时默认为只读（可查看设备和会话状态），修改设置会弹出密码框：首次使用先设置一次管理密码（至少 6 位，salted PBKDF2 哈希保存在 `config.json`，不存明文），之后输入该密码验证，通过后解锁会话（7 天有效），也可点右上角「退出登录」回到只读模式。登录失败超过 10 次/分钟会临时限流。
 
+程序启动后会在系统托盘显示图标，右键菜单：
+
+- **打开 ...:8787**：在浏览器打开界面（本机地址）
+- **开机自启**：勾选后登录 Windows 时自动后台启动（写入当前用户注册表 Run 项）
+- **退出**：停止服务并退出
+
 如果不想自动打开浏览器：
 
 ```bat
 python server.py --no-browser
 ```
 
-也可设置环境变量 `SOUNDSOURCE_NO_BROWSER`。关闭运行服务的终端窗口即可退出。
+如果不想显示托盘图标（例如后台脚本运行）：
+
+```bat
+python server.py --no-tray
+```
+
+也可设置环境变量 `SOUNDSOURCE_NO_BROWSER`。关闭运行服务的终端窗口或使用托盘「退出」即可退出。
 
 ## 配置
 
@@ -65,6 +78,7 @@ python server.py --no-browser
 ```text
 SoundRoute/
 ├── server.py          # 本地 HTTP 服务与 API
+├── tray.py            # Windows 系统托盘图标与菜单（ctypes）
 ├── audio_core.py      # Windows 音频设备/会话的 ctypes 封装
 ├── config.json        # 本地路由规则
 ├── web/               # 前端页面（index.html / app.js / style.css）

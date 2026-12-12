@@ -1,0 +1,281 @@
+"""Windows 系统托盘图标与菜单（仅依赖 Python 标准库 ctypes）。
+
+菜单：访问网址、开机自启开关、退出。必须在主线程调用 show()，
+因为它运行 Windows 消息循环；回调 on_exit 在另一个线程停止 HTTP 服务。
+"""
+
+from __future__ import annotations
+
+import ctypes as C
+import os
+import sys
+import webbrowser
+import winreg
+from ctypes import wintypes as W
+
+user32 = C.WinDLL("user32", use_last_error=True)
+gdi32 = C.WinDLL("gdi32", use_last_error=True)
+shell32 = C.WinDLL("shell32", use_last_error=True)
+
+WM_NULL = 0x0000
+WM_COMMAND = 0x0111
+WM_DESTROY = 0x0002
+WM_CLOSE = 0x0010
+WM_RBUTTONUP = 0x0205
+WM_LBUTTONDBLCLK = 0x0203
+WM_APP = 0x8000
+WM_TRAYMSG = WM_APP + 1
+
+NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
+NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
+MF_STRING, MF_CHECKED, MF_SEPARATOR = 0x0, 0x8, 0x800
+TPM_LEFTALIGN, TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0, 0x2, 0x100
+PS_SOLID = 0
+
+ID_OPEN, ID_AUTOSTART, ID_EXIT = 1001, 1002, 1003
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+APP_NAME = "SoundRoute"
+CLASS_NAME = "SoundRouteTrayWindow"
+
+LRESULT = C.c_ssize_t
+WNDPROC = C.WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
+
+
+class POINT(C.Structure):
+    _fields_ = [("x", C.c_long), ("y", C.c_long)]
+
+
+class RECT(C.Structure):
+    _fields_ = [("left", C.c_long), ("top", C.c_long), ("right", C.c_long), ("bottom", C.c_long)]
+
+
+class ICONINFO(C.Structure):
+    _fields_ = [
+        ("fIcon", W.BOOL), ("xHotspot", W.DWORD), ("yHotspot", W.DWORD),
+        ("hbmMask", W.HBITMAP), ("hbmColor", W.HBITMAP),
+    ]
+
+
+class NOTIFYICONDATAW(C.Structure):
+    _fields_ = [
+        ("cbSize", W.DWORD), ("hWnd", W.HWND), ("uID", W.UINT),
+        ("uFlags", W.UINT), ("uCallbackMessage", W.UINT), ("hIcon", W.HICON),
+        ("szTip", W.WCHAR * 128), ("dwState", W.DWORD), ("dwStateMask", W.DWORD),
+        ("szInfo", W.WCHAR * 256), ("uTimeout", W.UINT), ("szInfoTitle", W.WCHAR * 64),
+        ("dwInfoFlags", W.DWORD), ("guidItem", C.c_byte * 16), ("hBalloonIcon", W.HICON),
+    ]
+
+
+class WNDCLASSW(C.Structure):
+    _fields_ = [
+        ("style", W.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", C.c_int),
+        ("cbWndExtra", C.c_int), ("hInstance", W.HINSTANCE), ("hIcon", W.HICON),
+        ("hCursor", W.HCURSOR), ("hbrBackground", W.HBRUSH),
+        ("lpszMenuName", W.LPCWSTR), ("lpszClassName", W.LPCWSTR),
+    ]
+
+
+def _proto(func, argtypes, restype):
+    func.argtypes = argtypes
+    func.restype = restype
+
+
+_proto(gdi32.CreateCompatibleDC, [W.HDC], W.HDC)
+_proto(gdi32.CreateCompatibleBitmap, [W.HDC, C.c_int, C.c_int], W.HBITMAP)
+_proto(gdi32.SelectObject, [W.HDC, W.HGDIOBJ], W.HGDIOBJ)
+_proto(gdi32.CreateSolidBrush, [W.COLORREF], W.HBRUSH)
+_proto(gdi32.CreatePen, [C.c_int, C.c_int, W.COLORREF], W.HPEN)
+_proto(user32.FillRect, [W.HDC, C.POINTER(RECT), W.HBRUSH], C.c_int)
+_proto(gdi32.Rectangle, [W.HDC, C.c_int, C.c_int, C.c_int, C.c_int], C.c_int)
+_proto(gdi32.Polygon, [W.HDC, C.POINTER(POINT), C.c_int], C.c_int)
+_proto(gdi32.CreateBitmap, [C.c_int, C.c_int, C.c_uint, C.c_uint, C.c_void_p], W.HBITMAP)
+_proto(gdi32.DeleteObject, [W.HGDIOBJ], C.c_int)
+_proto(gdi32.DeleteDC, [W.HDC], C.c_int)
+kernel32 = C.WinDLL("kernel32", use_last_error=True)
+_proto(kernel32.GetModuleHandleW, [W.LPCWSTR], W.HMODULE)
+_proto(user32.IsWindow, [W.HWND], W.BOOL)
+_proto(user32.GetDC, [W.HWND], W.HDC)
+_proto(user32.ReleaseDC, [W.HWND, W.HDC], C.c_int)
+_proto(user32.CreateIconIndirect, [C.POINTER(ICONINFO)], W.HICON)
+_proto(user32.DestroyIcon, [W.HICON], W.BOOL)
+_proto(user32.RegisterClassW, [C.POINTER(WNDCLASSW)], W.ATOM)
+_proto(user32.CreateWindowExW, [W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD, C.c_int, C.c_int,
+                                C.c_int, C.c_int, W.HWND, W.HMENU, W.HINSTANCE, C.c_void_p], W.HWND)
+_proto(user32.DestroyWindow, [W.HWND], W.BOOL)
+_proto(user32.DefWindowProcW, [W.HWND, W.UINT, W.WPARAM, W.LPARAM], LRESULT)
+_proto(user32.GetMessageW, [C.POINTER(W.MSG), W.HWND, W.UINT, W.UINT], C.c_int)
+_proto(user32.TranslateMessage, [C.POINTER(W.MSG)], W.BOOL)
+_proto(user32.DispatchMessageW, [C.POINTER(W.MSG)], LRESULT)
+_proto(user32.PostQuitMessage, [C.c_int], None)
+_proto(user32.PostMessageW, [W.HWND, W.UINT, W.WPARAM, W.LPARAM], W.BOOL)
+_proto(user32.SetForegroundWindow, [W.HWND], W.BOOL)
+_proto(user32.GetCursorPos, [C.POINTER(POINT)], W.BOOL)
+_proto(user32.CreatePopupMenu, [], W.HMENU)
+_proto(user32.AppendMenuW, [W.HMENU, W.UINT, C.c_size_t, W.LPCWSTR], W.BOOL)
+_proto(user32.TrackPopupMenuEx, [W.HMENU, W.UINT, C.c_int, C.c_int, W.HWND, C.c_void_p], C.c_int)
+_proto(user32.DestroyMenu, [W.HMENU], W.BOOL)
+_proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
+
+_state: dict = {"url": "", "on_exit": None, "hwnd": None, "menu_text": "", "icon_bitmaps": []}
+
+
+def _make_icon() -> W.HICON:
+    """用 GDI 画一个蓝色圆角底的白色扬声器图标，无需外部资源文件。"""
+    screen = user32.GetDC(None)
+    memdc = gdi32.CreateCompatibleDC(screen)
+    bmp = gdi32.CreateCompatibleBitmap(screen, 32, 32)
+    old_bmp = gdi32.SelectObject(memdc, bmp)
+    try:
+        # CreateIconIndirect 只是引用位图，需在销毁图标后才能释放
+        _state["icon_bitmaps"].extend([bmp])
+        brush = gdi32.CreateSolidBrush(0xFF8C5B)  # COLORREF = BGR，对应 #5B8CFF
+        user32.FillRect(memdc, C.byref(RECT(0, 0, 32, 32)), brush)
+        gdi32.DeleteObject(brush)
+
+        white = gdi32.CreateSolidBrush(0xFFFFFF)
+        gdi32.SelectObject(memdc, white)
+        gdi32.Rectangle(memdc, 6, 13, 11, 19)
+        points = (POINT * 4)(POINT(11, 13), POINT(19, 7), POINT(19, 25), POINT(11, 19))
+        gdi32.Polygon(memdc, points, 4)
+        pen = gdi32.CreatePen(PS_SOLID, 2, 0xFFFFFF)
+        old_pen = gdi32.SelectObject(memdc, pen)
+        gdi32.Rectangle(memdc, 21, 13, 23, 19)
+        gdi32.SelectObject(memdc, old_pen)
+        gdi32.DeleteObject(pen)
+        gdi32.DeleteObject(white)
+
+        mask = gdi32.CreateBitmap(32, 32, 1, 1, None)
+        _state["icon_bitmaps"].append(mask)
+        info = ICONINFO(fIcon=1, xHotspot=0, yHotspot=0, hbmMask=mask, hbmColor=bmp)
+        return user32.CreateIconIndirect(C.byref(info))
+    finally:
+        gdi32.SelectObject(memdc, old_bmp)
+        gdi32.DeleteDC(memdc)
+        user32.ReleaseDC(None, screen)
+
+
+def _autostart_command() -> str:
+    exe = sys.executable
+    pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
+    if os.path.isfile(pythonw):
+        exe = pythonw
+    script = os.path.abspath(sys.argv[0])
+    return f'"{exe}" "{script}" --no-browser'
+
+
+def _is_autostart() -> bool:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            value, _ = winreg.QueryValueEx(key, APP_NAME)
+            return bool(value)
+    except OSError:
+        return False
+
+
+def _set_autostart(enabled: bool) -> None:
+    try:
+        if enabled:
+            with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, _autostart_command())
+        else:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, APP_NAME)
+    except OSError:
+        pass
+
+
+def _show_menu(hwnd: W.HWND, x: int, y: int) -> int:
+    menu = user32.CreatePopupMenu()
+    user32.AppendMenuW(menu, MF_STRING, ID_OPEN, _state["menu_text"])
+    user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+    flags = MF_STRING | (MF_CHECKED if _is_autostart() else 0)
+    user32.AppendMenuW(menu, flags, ID_AUTOSTART, "开机自启")
+    user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+    user32.AppendMenuW(menu, MF_STRING, ID_EXIT, "退出")
+    cmd = user32.TrackPopupMenuEx(menu, TPM_LEFTALIGN | TPM_RIGHTBUTTON | TPM_RETURNCMD, x, y, hwnd, None)
+    user32.DestroyMenu(menu)
+    return cmd
+
+
+def _handle_command(cmd: int, hwnd: W.HWND) -> None:
+    if cmd == ID_OPEN:
+        webbrowser.open(_state["url"])
+    elif cmd == ID_AUTOSTART:
+        _set_autostart(not _is_autostart())
+    elif cmd == ID_EXIT:
+        callback = _state["on_exit"]
+        if callback:
+            callback()
+        user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+
+
+@WNDPROC
+def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> LRESULT:
+    if msg == WM_TRAYMSG:
+        event = lparam & 0xFFFF
+        if event == WM_RBUTTONUP:
+            pt = POINT()
+            user32.GetCursorPos(C.byref(pt))
+            user32.SetForegroundWindow(hwnd)
+            _handle_command(_show_menu(hwnd, pt.x, pt.y), hwnd)
+            user32.PostMessageW(hwnd, WM_NULL, 0, 0)
+        elif event == WM_LBUTTONDBLCLK:
+            _handle_command(ID_OPEN, hwnd)
+        return 0
+    if msg == WM_COMMAND:
+        _handle_command(wparam & 0xFFFF, hwnd)
+        return 0
+    if msg == WM_CLOSE:
+        user32.DestroyWindow(hwnd)
+        return 0
+    if msg == WM_DESTROY:
+        user32.PostQuitMessage(0)
+        return 0
+    return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+
+def show(url: str, on_exit=None) -> None:
+    """创建托盘图标并运行消息循环，直到用户选择「退出」。"""
+    _state.update(url=url, on_exit=on_exit, menu_text=f"打开 {url}")
+
+    wc = WNDCLASSW()
+    wc.style = 0
+    wc.lpfnWndProc = _wnd_proc
+    wc.hInstance = kernel32.GetModuleHandleW(None)
+    wc.lpszClassName = CLASS_NAME
+    if not user32.RegisterClassW(C.byref(wc)):
+        if C.get_last_error() != 1410:  # ERROR_CLASS_ALREADY_EXISTS
+            raise OSError(f"注册窗口类失败: {C.get_last_error()}")
+
+    hwnd = user32.CreateWindowExW(0, CLASS_NAME, "SoundRoute", 0, 0, 0, 0, 0,
+                                  W.HWND(-3), None, wc.hInstance, None)
+    if not hwnd:
+        raise OSError("创建托盘隐藏窗口失败")
+    _state["hwnd"] = hwnd
+
+    icon = _make_icon()
+    nid = NOTIFYICONDATAW()
+    nid.cbSize = C.sizeof(NOTIFYICONDATAW)
+    nid.hWnd = hwnd
+    nid.uID = 1
+    nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
+    nid.uCallbackMessage = WM_TRAYMSG
+    nid.hIcon = icon
+    nid.szTip = "SoundRoute · 音频路由"
+    if not shell32.Shell_NotifyIconW(NIM_ADD, C.byref(nid)):
+        user32.DestroyWindow(hwnd)
+        raise OSError("添加托盘图标失败")
+
+    try:
+        msg = W.MSG()
+        while user32.GetMessageW(C.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(C.byref(msg))
+            user32.DispatchMessageW(C.byref(msg))
+    finally:
+        shell32.Shell_NotifyIconW(NIM_DELETE, C.byref(nid))
+        user32.DestroyIcon(icon)
+        for bmp in _state["icon_bitmaps"]:
+            gdi32.DeleteObject(bmp)
+        _state["icon_bitmaps"].clear()
+        if user32.IsWindow(hwnd):
+            user32.DestroyWindow(hwnd)

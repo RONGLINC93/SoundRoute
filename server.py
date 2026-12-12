@@ -651,17 +651,31 @@ def main() -> None:
     print(f"  IPv6 地址: http://[::1]:{port}/")
     for ip in _local_ips():
         print(f"  局域网地址: http://{ip}:{port}/")
-    print("  首次使用需设置管理密码；未登录只能查看，不能操作。")
-    print("  关闭窗口即可退出。")
+    print("  本机访问无需登录；局域网/外网访问需管理密码，未登录只能查看。")
+    print("  托盘菜单可访问网址、设置开机自启、退出。")
     print("=" * 60)
     if "--no-browser" not in sys.argv and not os.environ.get("SOUNDSOURCE_NO_BROWSER"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+
+    if "--no-tray" in sys.argv:
+        try:
+            server_thread.join()
+        except KeyboardInterrupt:
+            pass
+    else:
+        try:
+            import tray
+            tray.show(url, on_exit=server.shutdown)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[tray] 托盘启动失败: {exc}，服务仍在运行；加 --no-tray 可隐藏此提示。")
+            try:
+                server_thread.join()
+            except KeyboardInterrupt:
+                pass
+    server.server_close()
 
 
 if __name__ == "__main__":
