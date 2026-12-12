@@ -73,6 +73,17 @@ python server.py --no-tray
 
 文件不存在或损坏时会自动使用默认配置。修改设备分配后如果声音没有立刻切换，请暂停并重新播放。
 
+## 编译 exe
+
+安装 PyInstaller 后在项目目录执行（使用仓库自带的 `SoundRoute.spec`）：
+
+```bat
+python -m pip install pyinstaller
+pyinstaller --noconfirm --clean SoundRoute.spec
+```
+
+生成 `dist\SoundRoute.exe`（单文件、无控制台窗口）。Web 页面已打包进 exe；`config.json` 会在首次修改设置时生成到 exe 同目录，与源码目录的配置互不影响。
+
 ## 项目结构
 
 ```text
@@ -82,6 +93,7 @@ SoundRoute/
 ├── tray.py            # Windows 系统托盘图标与菜单（ctypes）
 ├── audio_core.py      # Windows 音频设备/会话的 ctypes 封装
 ├── config.json        # 本地路由规则
+├── SoundRoute.spec    # PyInstaller 打包配置
 ├── web/               # 前端页面（index.html / app.js / style.css）
 ├── 启动工具.vbs       # 无控制台窗口启动（推荐）
 └── 启动工具.bat       # Windows 一键启动脚本（无窗口）

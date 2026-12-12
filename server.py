@@ -19,9 +19,11 @@ from urllib.parse import unquote, urlparse
 
 import audio_core as audio
 
-ROOT = Path(__file__).resolve().parent
-WEB_ROOT = ROOT / "web"
-CONFIG_PATH = ROOT / "config.json"
+FROZEN = getattr(sys, "frozen", False)
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+EXE_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
+WEB_ROOT = BUNDLE_DIR / "web"
+CONFIG_PATH = EXE_DIR / "config.json"
 
 DEFAULT_CONFIG = {"rules": {}, "input_rules": {}, "auto_apply": True, "auth": None}
 SESSION_TTL = 7 * 24 * 3600

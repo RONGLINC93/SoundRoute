@@ -156,6 +156,8 @@ def _make_icon() -> W.HICON:
 
 def _autostart_command() -> str:
     exe = sys.executable
+    if getattr(sys, "frozen", False):
+        return f'"{exe}"'
     pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
     if os.path.isfile(pythonw):
         exe = pythonw
