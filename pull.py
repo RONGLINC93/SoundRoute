@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -103,5 +104,8 @@ if __name__ == "__main__":
         pass
     except SystemExit as e:
         rc = e.code if isinstance(e.code, int) else 1
+    except Exception:
+        traceback.print_exc()
+        rc = 1
     countdown()
     sys.exit(rc)
