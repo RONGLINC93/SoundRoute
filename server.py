@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
@@ -636,6 +637,73 @@ def _local_ips() -> list[str]:
     return ips
 
 
+def _external_ipv6() -> str | None:
+    """返回本机用于外网访问的全局 IPv6 地址；无可用地址时返回 None。"""
+    def usable(ip: str) -> bool:
+        ip = ip.split("%", 1)[0]
+        if not ip or ip.lower().startswith("::ffff:"):
+            return False
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        return isinstance(addr, ipaddress.IPv6Address) and addr.is_global
+
+    for host in ("2001:4860:4860::8888", "2606:4700:4700::1111"):
+        try:
+            with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
+                sock.connect((host, 53))
+                candidate = sock.getsockname()[0]
+            if usable(candidate):
+                return candidate.split("%", 1)[0]
+        except OSError:
+            continue
+
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET6):
+            candidate = info[4][0]
+            if usable(candidate):
+                return candidate.split("%", 1)[0]
+    except OSError:
+        pass
+    return None
+
+
+def _local_ipv6s() -> list[str]:
+    """返回本机所有 IPv6 地址，含 ::1、全局、内网与链路本地地址。"""
+    ips: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET6):
+            ip = info[4][0]
+            if ip and ip not in ips and not ip.lower().startswith("::ffff:"):
+                ips.append(ip)
+    except OSError:
+        pass
+    if "::1" not in ips:
+        ips.append("::1")
+    external = _external_ipv6()
+    if external and external not in ips:
+        ips.append(external)
+
+    def sort_key(ip: str) -> tuple[int, str]:
+        bare = ip.split("%", 1)[0]
+        try:
+            addr = ipaddress.ip_address(bare)
+        except ValueError:
+            return 4, ip
+        if addr.is_loopback:
+            return 0, ip
+        if addr.is_global:
+            return 1, ip
+        if addr.is_private:
+            return 2, ip
+        if addr.is_link_local:
+            return 3, ip
+        return 4, ip
+
+    return sorted(ips, key=sort_key)
+
+
 def _make_server(port: int) -> ThreadingHTTPServer:
     try:
         return DualStackServer(("::", port), Handler)
@@ -663,14 +731,17 @@ def main() -> None:
     port = find_port()
     server = _make_server(port)
     url = f"http://127.0.0.1:{port}/"
+    ipv4_ips = _local_ips()
+    ipv6_addresses = _local_ipv6s()
     print("=" * 60)
     print("  SoundRoute · 音频路由")
     print(f"  本机地址: {url}")
-    print(f"  IPv6 地址: http://[::1]:{port}/")
-    for ip in _local_ips():
+    for ip in ipv6_addresses:
+        print(f"  IPv6 地址: http://[{ip}]:{port}/")
+    for ip in ipv4_ips:
         print(f"  局域网地址: http://{ip}:{port}/")
     print("  本机访问无需登录；局域网/外网访问需管理密码，未登录只能查看。")
-    print("  托盘菜单可访问网址、设置开机自启、退出。")
+    print("  托盘菜单可显示窗口、按地址显示浏览器、设置开机自启、退出。")
     print("=" * 60)
 
     shutdown_event = threading.Event()
@@ -681,12 +752,9 @@ def main() -> None:
         server.shutdown()
         shutdown_event.set()
 
-    def open_window():
-        """打开（或重新打开）套壳窗口；关闭窗口只隐藏到托盘，不退出服务。"""
+    def open_shell_window():
+        """打开（或重新打开）套壳窗口；关闭窗口只停留在托盘，不退出服务。"""
         if shutdown_event.is_set():
-            return
-        if "--browser" in sys.argv:
-            webbrowser.open(url)
             return
         try:
             import shell
@@ -701,11 +769,35 @@ def main() -> None:
         if "--no-tray" in sys.argv:
             stop_server()
 
+    def open_browser():
+        if shutdown_event.is_set():
+            return
+        webbrowser.open(url)
+
+    def open_window():
+        if "--browser" in sys.argv:
+            open_browser()
+        else:
+            open_shell_window()
+
     if "--no-tray" not in sys.argv:
         try:
             import tray
+            ipv4_label = f"{ipv4_ips[0]}:{port}" if ipv4_ips else "IPv4（不可用）"
+            ipv4_url = f"http://{ipv4_ips[0]}:{port}/" if ipv4_ips else ""
+
+            def ipv6_label(ip: str) -> str:
+                return f"[{ip}]:{port}"
+
+            browser_items = [(f"127.0.0.1:{port}", url), (ipv4_label, ipv4_url)]
+            browser_items.extend(
+                (ipv6_label(ip), f"http://[{ip}]:{port}/") for ip in ipv6_addresses
+            )
             threading.Thread(target=lambda: tray.show(
-                url, on_exit=stop_server, on_open=lambda: threading.Thread(target=open_window, daemon=True).start()
+                url,
+                on_exit=stop_server,
+                on_open=lambda: threading.Thread(target=open_shell_window, daemon=True).start(),
+                browser_items=browser_items,
             ), daemon=True).start()
         except Exception as exc:  # noqa: BLE001
             print(f"[tray] 托盘启动失败: {exc}")
@@ -719,7 +811,7 @@ def main() -> None:
             pass
         shutdown_event.set()
     else:
-        # 默认：套壳窗口；关闭窗口后服务驻留托盘，双击托盘图标可重新打开
+        # 默认：套壳窗口；关闭窗口后服务驻留托盘，可通过托盘菜单或双击图标重新打开
         threading.Thread(target=open_window, daemon=True).start()
         try:
             shutdown_event.wait()

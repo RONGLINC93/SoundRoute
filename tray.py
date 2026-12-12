@@ -1,6 +1,6 @@
 """Windows 系统托盘图标与菜单（仅依赖 Python 标准库 ctypes）。
 
-菜单：开机自启开关、退出；双击托盘图标重新打开窗口。必须在主线程调用 show()，
+菜单：显示窗口、显示浏览器的地址子菜单、开机自启开关、退出；双击托盘图标重新打开窗口。必须在主线程调用 show()，
 因为它运行 Windows 消息循环；回调 on_exit 在另一个线程停止 HTTP 服务。
 """
 
@@ -28,11 +28,13 @@ WM_TRAYMSG = WM_APP + 1
 
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
-MF_STRING, MF_CHECKED, MF_SEPARATOR = 0x0, 0x8, 0x800
+MF_STRING, MF_CHECKED, MF_SEPARATOR, MF_POPUP = 0x0, 0x8, 0x800, 0x10
+MF_DISABLED, MF_GRAYED = 0x2, 0x1
 TPM_LEFTALIGN, TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0, 0x2, 0x100
 PS_SOLID = 0
 
 ID_OPEN, ID_AUTOSTART, ID_EXIT = 1001, 1002, 1003
+BROWSER_CMD_BASE = 2000
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "SoundRoute"
 CLASS_NAME = "SoundRouteTrayWindow"
@@ -116,7 +118,7 @@ _proto(user32.TrackPopupMenuEx, [W.HMENU, W.UINT, C.c_int, C.c_int, W.HWND, C.c_
 _proto(user32.DestroyMenu, [W.HMENU], W.BOOL)
 _proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
 
-_state: dict = {"url": "", "on_exit": None, "on_open": None, "hwnd": None, "icon_bitmaps": []}
+_state: dict = {"url": "", "on_exit": None, "on_open": None, "browser_items": [], "hwnd": None, "icon_bitmaps": []}
 
 
 def _make_icon() -> W.HICON:
@@ -188,6 +190,19 @@ def _set_autostart(enabled: bool) -> None:
 
 def _show_menu(hwnd: W.HWND, x: int, y: int) -> int:
     menu = user32.CreatePopupMenu()
+    user32.AppendMenuW(menu, MF_STRING, ID_OPEN, "显示窗口")
+
+    browser_menu = user32.CreatePopupMenu()
+    browser_items = _state.get("browser_items", [])
+    if browser_items:
+        for offset, (label, target) in enumerate(browser_items):
+            flags = MF_STRING if target else MF_DISABLED | MF_GRAYED
+            user32.AppendMenuW(browser_menu, flags, BROWSER_CMD_BASE + offset, label or "（未命名地址）")
+    else:
+        user32.AppendMenuW(browser_menu, MF_DISABLED | MF_GRAYED, 0, "浏览器地址（不可用）")
+    user32.AppendMenuW(menu, MF_STRING | MF_POPUP, browser_menu, "显示浏览器")
+
+    user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
     flags = MF_STRING | (MF_CHECKED if _is_autostart() else 0)
     user32.AppendMenuW(menu, flags, ID_AUTOSTART, "开机自启")
     user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
@@ -204,6 +219,10 @@ def _handle_command(cmd: int, hwnd: W.HWND) -> None:
             callback()
         else:
             webbrowser.open(_state["url"])
+    elif BROWSER_CMD_BASE <= cmd < BROWSER_CMD_BASE + len(_state.get("browser_items", [])):
+        target = _state["browser_items"][cmd - BROWSER_CMD_BASE][1]
+        if target:
+            webbrowser.open(target)
     elif cmd == ID_AUTOSTART:
         _set_autostart(not _is_autostart())
     elif cmd == ID_EXIT:
@@ -245,9 +264,12 @@ def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> 
     return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
 
-def show(url: str, on_exit=None, on_open=None) -> None:
+def show(url: str, on_exit=None, on_open=None, browser_items: list[tuple[str, str]] | None = None) -> None:
     """创建托盘图标并运行消息循环，直到用户选择「退出」。"""
-    _state.update(url=url, on_exit=on_exit, on_open=on_open)
+    if browser_items is None:
+        host_port = url.split("//", 1)[-1].rstrip("/")
+        browser_items = [(host_port, url)]
+    _state.update(url=url, on_exit=on_exit, on_open=on_open, browser_items=browser_items)
 
     wc = WNDCLASSW()
     wc.style = 0
