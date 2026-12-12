@@ -641,6 +641,14 @@ def _make_server(port: int) -> ThreadingHTTPServer:
         return ThreadingHTTPServer(("0.0.0.0", port), Handler)
 
 
+def _request_tray_exit():
+    try:
+        import tray
+        tray.request_exit()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[tray] 退出托盘失败: {exc}")
+
+
 def main() -> None:
     port = find_port()
     server = _make_server(port)
@@ -654,27 +662,62 @@ def main() -> None:
     print("  本机访问无需登录；局域网/外网访问需管理密码，未登录只能查看。")
     print("  托盘菜单可访问网址、设置开机自启、退出。")
     print("=" * 60)
-    if "--no-browser" not in sys.argv and not os.environ.get("SOUNDSOURCE_NO_BROWSER"):
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
 
+    shutdown_event = threading.Event()
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
 
-    if "--no-tray" in sys.argv:
-        try:
-            server_thread.join()
-        except KeyboardInterrupt:
-            pass
-    else:
+    def stop_server():
+        server.shutdown()
+        shutdown_event.set()
+
+    if "--no-tray" not in sys.argv:
         try:
             import tray
-            tray.show(url, on_exit=server.shutdown)
+            threading.Thread(target=lambda: tray.show(url, on_exit=stop_server), daemon=True).start()
         except Exception as exc:  # noqa: BLE001
-            print(f"[tray] 托盘启动失败: {exc}，服务仍在运行；加 --no-tray 可隐藏此提示。")
+            print(f"[tray] 托盘启动失败: {exc}")
+
+    if "--desktop" in sys.argv:
+        try:
+            import desktop
+            desktop.run(url, shutdown_event=shutdown_event,
+                        on_close=lambda: (stop_server(), _request_tray_exit()))
+        except Exception as exc:  # noqa: BLE001
+            print(f"[desktop] 桌面界面启动失败: {exc}，请去掉 --desktop 用浏览器访问。")
             try:
                 server_thread.join()
             except KeyboardInterrupt:
                 pass
+    elif "--browser" in sys.argv:
+        if "--no-browser" not in sys.argv and not os.environ.get("SOUNDSOURCE_NO_BROWSER"):
+            threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        try:
+            server_thread.join()
+        except KeyboardInterrupt:
+            pass
+        shutdown_event.set()
+    else:
+        # 默认：套壳窗口加载原 Web 界面
+        try:
+            import shell
+            proc = shell.launch(url)
+            print(f"  已打开套壳窗口（{shell.find_browser()}）")
+            try:
+                shell.wait(proc, url)
+            except KeyboardInterrupt:
+                proc.terminate()
+            _request_tray_exit()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[shell] 套壳窗口启动失败: {exc}，改用浏览器。")
+            if "--no-browser" not in sys.argv and not os.environ.get("SOUNDSOURCE_NO_BROWSER"):
+                webbrowser.open(url)
+            try:
+                server_thread.join()
+            except KeyboardInterrupt:
+                pass
+        shutdown_event.set()
+    server.shutdown()
     server.server_close()
 
 

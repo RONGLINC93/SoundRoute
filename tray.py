@@ -209,6 +209,13 @@ def _handle_command(cmd: int, hwnd: W.HWND) -> None:
         user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
 
 
+def request_exit() -> None:
+    """从其他线程请求托盘退出（模拟点击「退出」菜单）。"""
+    hwnd = _state.get("hwnd")
+    if hwnd and user32.IsWindow(hwnd):
+        user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+
+
 @WNDPROC
 def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> LRESULT:
     if msg == WM_TRAYMSG:

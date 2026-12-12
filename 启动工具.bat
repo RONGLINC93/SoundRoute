@@ -1,17 +1,11 @@
 @echo off
 chcp 65001 >nul
-title SoundRoute - 音频路由
 cd /d "%~dp0"
 
+rem 无控制台窗口启动：用 VBScript 调用 pythonw.exe
 where python >nul 2>&1
 if %errorlevel%==0 (
-  python server.py %*
-  goto done
-)
-
-where py >nul 2>&1
-if %errorlevel%==0 (
-  py -3 server.py %*
+  start "" wscript.exe "%~dp0启动工具.vbs" %*
   goto done
 )
 
