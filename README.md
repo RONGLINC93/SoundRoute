@@ -16,8 +16,9 @@ SoundRoute 是一个 Windows 本地音频路由工具。它通过 Web 界面管�
 
 - Windows（依赖系统 Core Audio / `AudioPolicyConfig` 接口）。
 - Python 3.10 或更高版本（代码使用了 `X | Y` 类型语法）。
-- 现代浏览器。
-- 无需安装第三方 Python 依赖，全部使用标准库与 `ctypes` 调用系统 API。
+- Edge 或 Chrome（默认套壳窗口用 `--app` 模式加载 Web 界面；用 `--browser` 时任意现代浏览器均可）。
+- 运行时无需第三方 Python 依赖，全部使用标准库与 `ctypes` 调用系统 API；编译 exe 时才需要 PyInstaller（`build.py` 会自动安装）。
+- 直接用 exe 运行时无需安装 Python。
 
 ## 运行
 
@@ -29,11 +30,11 @@ python server.py
 
 默认打开一个**套壳窗口**（系统 Edge / Chrome 的 `--app` 模式：无地址栏与标签页，外观是独立应用窗口），加载原 Web 界面；使用独立浏览器用户目录，不影响日常浏览器。也可在普通浏览器访问 `http://127.0.0.1:<端口>/`，局域网内其他设备访问需管理密码。端口从 `8787` 开始查找第一个可用端口（最多尝试到 `8816`）。
 
-**本机访问（`127.0.0.1` / `::1`）无需登录，可直接操作。** 通过局域网 / 外网 IP 访问时默认为只读（可查看设备和会话状态），修改设置会弹出密码框：首次使用先设置一次管理密码（至少 6 位，salted PBKDF2 哈希保存在 `config.json`，不存明文），之后输入该密码验证，通过后解锁会话（7 天有效），也可点右上角「退出登录」回到只读模式。登录失败超过 10 次/分钟会临时限流。
+**本机访问（`127.0.0.1` / `::1` / `::ffff:127.0.0.1`）无需登录，可直接操作。** 通过局域网 / 外网 IP 访问时默认为只读（可查看设备和会话状态），修改设置会弹出密码框：首次使用先设置一次管理密码（至少 6 位，salted PBKDF2 哈希保存在 `config.json`，不存明文），之后输入该密码验证，通过后解锁会话（7 天有效），也可点右上角「退出登录」回到只读模式。登录失败超过 10 次/分钟会临时限流。
 
 程序启动后会在系统托盘显示图标，右键菜单：
 
-- **开机自启**：勾选后登录 Windows 时自动后台启动（写入当前用户注册表 Run 项）
+- **开机自启**：勾选后登录 Windows 时自动启动（写入当前用户注册表 Run 项）
 - **退出**：停止服务并退出
 
 双击托盘图标可重新打开套壳窗口。
@@ -44,13 +45,25 @@ python server.py
 python server.py --browser
 ```
 
-如果不想显示托盘图标（例如后台脚本运行）：
+若只启动服务、不自动打开浏览器（仅配合 `--browser` 生效）：
+
+```bat
+python server.py --browser --no-browser
+```
+
+如果不想显示托盘图标：
 
 ```bat
 python server.py --no-tray
 ```
 
-关闭套壳窗口只是隐藏到托盘，服务继续运行，双击托盘图标可重新显示；使用托盘「退出」才会停止服务。加 `--no-tray` 时关闭窗口即退出。
+纯后台运行（无窗口、无托盘）可组合使用：
+
+```bat
+python server.py --browser --no-browser --no-tray
+```
+
+关闭套壳窗口后服务继续在托盘运行，双击托盘图标可重新打开；使用托盘「退出」才会停止服务。加 `--no-tray` 时关闭窗口即退出。
 
 ## 配置
 
@@ -81,7 +94,7 @@ python server.py --no-tray
 python build.py
 ```
 
-生成 `dist\SoundRoute.exe`（单文件、无控制台窗口）。exe 文件图标、套壳窗口图标与网页图标统一使用 `app.ico`（蓝色扬声器，网页侧为 `web/favicon.ico`）；Web 页面已打包进 exe；`config.json` 会在首次修改设置时生成到 exe 同目录，与源码目录的配置互不影响。
+生成 `dist\SoundRoute.exe`（单文件、无控制台窗口）。exe 文件图标、套壳窗口图标与网页图标统一使用 `app.ico`（蓝色扬声器，网页侧为 `web/favicon.ico`）；exe 版本信息（公司/版权 `RONGLINC93`、版本 `1.0.0.0`）来自 `version.txt`；Web 页面已打包进 exe；`config.json` 会在首次修改设置时生成到 exe 同目录，与源码目录的配置互不影响。
 
 ## 项目结构
 
@@ -95,6 +108,7 @@ SoundRoute/
 ├── config.json        # 本地路由规则
 ├── app.ico            # 应用图标
 ├── SoundRoute.spec    # PyInstaller 打包配置
+├── version.txt        # exe 版本信息（公司/版权/版本）
 ├── web/               # 前端页面（index.html / app.js / style.css / favicon.ico）
 ├── 启动工具.vbs       # 无控制台窗口启动（推荐）
 └── 启动工具.bat       # Windows 一键启动脚本（无窗口）
