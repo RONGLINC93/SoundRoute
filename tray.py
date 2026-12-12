@@ -32,6 +32,7 @@ MF_STRING, MF_CHECKED, MF_SEPARATOR, MF_POPUP = 0x0, 0x8, 0x800, 0x10
 MF_DISABLED, MF_GRAYED = 0x2, 0x1
 TPM_LEFTALIGN, TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0, 0x2, 0x100
 PS_SOLID = 0
+MB_YESNO, MB_ICONWARNING, MB_DEFBUTTON2, IDYES = 0x4, 0x30, 0x100, 6
 
 ID_OPEN, ID_AUTOSTART, ID_RESET_AUTH, ID_EXIT = 1001, 1002, 1003, 1004
 BROWSER_CMD_BASE = 2000
@@ -116,6 +117,7 @@ _proto(user32.CreatePopupMenu, [], W.HMENU)
 _proto(user32.AppendMenuW, [W.HMENU, W.UINT, C.c_size_t, W.LPCWSTR], W.BOOL)
 _proto(user32.TrackPopupMenuEx, [W.HMENU, W.UINT, C.c_int, C.c_int, W.HWND, C.c_void_p], C.c_int)
 _proto(user32.DestroyMenu, [W.HMENU], W.BOOL)
+_proto(user32.MessageBoxW, [W.HWND, W.LPCWSTR, W.LPCWSTR, W.UINT], C.c_int)
 _proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
 
 _state: dict = {"url": "", "on_exit": None, "on_open": None, "on_reset_auth": None, "browser_items": [], "hwnd": None, "icon_bitmaps": []}
@@ -228,7 +230,13 @@ def _handle_command(cmd: int, hwnd: W.HWND) -> None:
         _set_autostart(not _is_autostart())
     elif cmd == ID_RESET_AUTH:
         callback = _state.get("on_reset_auth")
-        if callback:
+        answer = user32.MessageBoxW(
+            None,
+            "确定要重置管理密码吗？\n\n当前登录会立即失效，远程访问需重新设置密码。",
+            "重置管理密码",
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+        if answer == IDYES and callback:
             callback()
     elif cmd == ID_EXIT:
         callback = _state["on_exit"]
