@@ -226,12 +226,11 @@ def toggle_mini() -> bool:
 
 
 def wait_for_window(timeout: float = 10, proc: subprocess.Popen | None = None) -> bool:
+    """等待套壳窗口出现；Chromium 启动进程会立即退出，不能用它判断成功与否。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
         if _app_window_open():
             return True
-        if proc is not None and proc.poll() is not None and time.time() < deadline - 5:
-            return False
         time.sleep(0.2)
     return False
 
