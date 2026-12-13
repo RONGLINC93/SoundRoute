@@ -4,6 +4,8 @@
   const $ = (sel) => document.querySelector(sel);
   const deviceGrid = $("#deviceGrid");
   const inputGrid = $("#inputGrid");
+  const deviceCount = $("#deviceCount");
+  const inputCount = $("#inputCount");
   const appList = $("#appList");
   const emptyState = $("#emptyState");
   const statusEl = $("#status");
@@ -192,6 +194,7 @@
 
   function renderDevices() {
     const devices = state.devices;
+    deviceCount.textContent = String(devices.length);
     const fp = JSON.stringify(devices.map((d) => [d.id, d.name, d.default, d.assigned_count, d.volume, d.muted]));
     if (fp === deviceFingerprint) return;
     deviceFingerprint = fp;
@@ -223,6 +226,7 @@
 
   function renderInputDevices() {
     const devices = state.input_devices || [];
+    inputCount.textContent = String(devices.length);
     const fp = JSON.stringify(devices.map((d) => [d.id, d.name, d.default, d.assigned_count, d.volume, d.muted]));
     if (fp === inputFingerprint) return;
     inputFingerprint = fp;

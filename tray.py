@@ -1,6 +1,6 @@
 """Windows 系统托盘图标与菜单（仅依赖 Python 标准库 ctypes）。
 
-菜单：显示窗口、显示浏览器的地址子菜单、开机自启开关、重置管理密码、退出；双击托盘图标重新打开窗口。必须在主线程调用 show()，
+菜单：显示窗口、右下角小窗开关、显示浏览器的地址子菜单、开机自启开关、重置管理密码、退出；双击托盘图标重新打开窗口。必须在主线程调用 show()，
 因为它运行 Windows 消息循环；回调 on_exit 在另一个线程停止 HTTP 服务。
 """
 
@@ -34,7 +34,7 @@ TPM_LEFTALIGN, TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0, 0x2, 0x100
 PS_SOLID = 0
 MB_YESNO, MB_ICONWARNING, MB_DEFBUTTON2, IDYES = 0x4, 0x30, 0x100, 6
 
-ID_OPEN, ID_AUTOSTART, ID_RESET_AUTH, ID_EXIT = 1001, 1002, 1003, 1004
+ID_OPEN, ID_MINI, ID_AUTOSTART, ID_RESET_AUTH, ID_EXIT = 1001, 1002, 1003, 1004, 1005
 BROWSER_CMD_BASE = 2000
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "SoundRoute"
@@ -120,7 +120,7 @@ _proto(user32.DestroyMenu, [W.HMENU], W.BOOL)
 _proto(user32.MessageBoxW, [W.HWND, W.LPCWSTR, W.LPCWSTR, W.UINT], C.c_int)
 _proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
 
-_state: dict = {"url": "", "on_exit": None, "on_open": None, "on_reset_auth": None, "browser_items": [], "hwnd": None, "icon_bitmaps": []}
+_state: dict = {"url": "", "on_exit": None, "on_open": None, "on_toggle_mini": None, "on_reset_auth": None, "mini_mode": False, "browser_items": [], "hwnd": None, "nid": None, "icon_deleted": False, "icon_bitmaps": []}
 
 
 def _make_icon() -> W.HICON:
@@ -178,6 +178,10 @@ def _is_autostart() -> bool:
         return False
 
 
+def _is_mini() -> bool:
+    return bool(_state.get("mini_mode", False))
+
+
 def _set_autostart(enabled: bool) -> None:
     try:
         if enabled:
@@ -193,6 +197,8 @@ def _set_autostart(enabled: bool) -> None:
 def _show_menu(hwnd: W.HWND, x: int, y: int) -> int:
     menu = user32.CreatePopupMenu()
     user32.AppendMenuW(menu, MF_STRING, ID_OPEN, "显示窗口")
+    mini_flags = MF_STRING | (MF_CHECKED if _is_mini() else 0)
+    user32.AppendMenuW(menu, mini_flags, ID_MINI, "右下角小窗")
 
     browser_menu = user32.CreatePopupMenu()
     browser_items = _state.get("browser_items", [])
@@ -222,6 +228,11 @@ def _handle_command(cmd: int, hwnd: W.HWND) -> None:
             callback()
         else:
             webbrowser.open(_state["url"])
+    elif cmd == ID_MINI:
+        callback = _state.get("on_toggle_mini")
+        result = callback() if callback else None
+        if result is not None:
+            _state["mini_mode"] = bool(result)
     elif BROWSER_CMD_BASE <= cmd < BROWSER_CMD_BASE + len(_state.get("browser_items", [])):
         target = _state["browser_items"][cmd - BROWSER_CMD_BASE][1]
         if target:
@@ -243,6 +254,15 @@ def _handle_command(cmd: int, hwnd: W.HWND) -> None:
         if callback:
             callback()
         user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+
+
+def _delete_tray_icon() -> None:
+    """先删除托盘图标，再销毁隐藏窗口，避免留下幽灵图标。"""
+    nid = _state.get("nid")
+    if nid is None or _state.get("icon_deleted"):
+        return
+    _state["icon_deleted"] = True
+    shell32.Shell_NotifyIconW(NIM_DELETE, C.byref(nid))
 
 
 def request_exit() -> None:
@@ -269,6 +289,7 @@ def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> 
         _handle_command(wparam & 0xFFFF, hwnd)
         return 0
     if msg == WM_CLOSE:
+        _delete_tray_icon()
         user32.DestroyWindow(hwnd)
         return 0
     if msg == WM_DESTROY:
@@ -277,14 +298,14 @@ def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> 
     return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
 
-def show(url: str, on_exit=None, on_open=None, on_reset_auth=None,
-         browser_items: list[tuple[str, str]] | None = None) -> None:
+def show(url: str, on_exit=None, on_open=None, on_toggle_mini=None, on_reset_auth=None,
+         mini_mode: bool = False, browser_items: list[tuple[str, str]] | None = None) -> None:
     """创建托盘图标并运行消息循环，直到用户选择「退出」。"""
     if browser_items is None:
         host_port = url.split("//", 1)[-1].rstrip("/")
         browser_items = [(host_port, url)]
-    _state.update(url=url, on_exit=on_exit, on_open=on_open, on_reset_auth=on_reset_auth,
-                  browser_items=browser_items)
+    _state.update(url=url, on_exit=on_exit, on_open=on_open, on_toggle_mini=on_toggle_mini,
+                  on_reset_auth=on_reset_auth, mini_mode=bool(mini_mode), browser_items=browser_items)
 
     wc = WNDCLASSW()
     wc.style = 0
@@ -313,6 +334,8 @@ def show(url: str, on_exit=None, on_open=None, on_reset_auth=None,
     if not shell32.Shell_NotifyIconW(NIM_ADD, C.byref(nid)):
         user32.DestroyWindow(hwnd)
         raise OSError("添加托盘图标失败")
+    _state["nid"] = nid
+    _state["icon_deleted"] = False
 
     try:
         msg = W.MSG()
@@ -320,7 +343,7 @@ def show(url: str, on_exit=None, on_open=None, on_reset_auth=None,
             user32.TranslateMessage(C.byref(msg))
             user32.DispatchMessageW(C.byref(msg))
     finally:
-        shell32.Shell_NotifyIconW(NIM_DELETE, C.byref(nid))
+        _delete_tray_icon()
         user32.DestroyIcon(icon)
         for bmp in _state["icon_bitmaps"]:
             gdi32.DeleteObject(bmp)

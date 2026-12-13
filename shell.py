@@ -14,6 +14,28 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
+MINI_WIDTH = 380
+MINI_HEIGHT = 800
+NORMAL_WIDTH = 1120
+NORMAL_HEIGHT = 860
+_MINI_MARGIN = 8
+HWND_TOPMOST = -1
+HWND_NOTOPMOST = -2
+SW_RESTORE = 9
+SWP_NOACTIVATE = 0x0010
+SWP_SHOWWINDOW = 0x0040
+SPI_GETWORKAREA = 0x0030
+
+
+class RECT(ctypes.Structure):
+    _fields_ = [
+        ("left", wintypes.LONG), ("top", wintypes.LONG),
+        ("right", wintypes.LONG), ("bottom", wintypes.LONG),
+    ]
+
+
+_mini_state: dict[int, tuple[int, int, int, int]] = {}
+
 _CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -36,7 +58,8 @@ def profile_dir() -> Path:
     return Path(base) / "SoundRoute" / "webview-profile"
 
 
-def launch(url: str, width: int = 1120, height: int = 860) -> subprocess.Popen:
+def launch(url: str, width: int = NORMAL_WIDTH, height: int = NORMAL_HEIGHT,
+           position: tuple[int, int] | None = None) -> subprocess.Popen:
     exe = find_browser()
     if not exe:
         raise RuntimeError("未找到 Edge 或 Chrome，无法打开套壳窗口；请用 --browser 改用浏览器")
@@ -46,11 +69,15 @@ def launch(url: str, width: int = 1120, height: int = 860) -> subprocess.Popen:
         exe,
         f"--app={url}",
         f"--window-size={width},{height}",
+    ]
+    if position is not None:
+        args.append(f"--window-position={position[0]},{position[1]}")
+    args.extend([
         f"--user-data-dir={profile}",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-sync",
-    ]
+    ])
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             creationflags=flags)
@@ -85,17 +112,139 @@ def _app_window_open() -> bool:
     return bool(_app_windows())
 
 
-def wait(proc: subprocess.Popen, url: str) -> None:
-    """阻塞直到套壳窗口关闭。Chromium 启动器会立即退出，因此按窗口判断。"""
-    deadline = time.time() + 15
+def window_open() -> bool:
+    return _app_window_open()
+
+
+def _user32():
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.IsWindow.argtypes = [wintypes.HWND]
+    user32.IsWindow.restype = wintypes.BOOL
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.ShowWindow.restype = wintypes.BOOL
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    user32.SystemParametersInfoW.argtypes = [wintypes.UINT, wintypes.UINT, ctypes.c_void_p, wintypes.UINT]
+    user32.SystemParametersInfoW.restype = wintypes.BOOL
+    user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    user32.GetSystemMetrics.restype = ctypes.c_int
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                    ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SetWindowPos.restype = wintypes.BOOL
+    return user32
+
+
+def _work_area(user32) -> tuple[int, int, int, int]:
+    rect = RECT()
+    if user32.SystemParametersInfoW(
+        SPI_GETWORKAREA, 0, ctypes.cast(ctypes.byref(rect), ctypes.c_void_p), 0
+    ):
+        return rect.left, rect.top, rect.right, rect.bottom
+    return 0, 0, user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+
+
+def mini_position() -> tuple[int, int]:
+    """返回小窗在右下角的初始位置。"""
+    if sys.platform != "win32":
+        return 0, 0
+    left, top, right, bottom = _work_area(_user32())
+    return (
+        max(left, right - MINI_WIDTH - _MINI_MARGIN),
+        max(top, bottom - MINI_HEIGHT - _MINI_MARGIN),
+    )
+
+
+def normal_rect() -> tuple[int, int, int, int]:
+    """返回普通窗口的默认矩形，用于从启动时的小窗恢复。"""
+    if sys.platform != "win32":
+        return 0, 0, NORMAL_WIDTH, NORMAL_HEIGHT
+    left, top, right, bottom = _work_area(_user32())
+    width = min(NORMAL_WIDTH, right - left - 20)
+    height = min(NORMAL_HEIGHT, bottom - top - 20)
+    width = max(width, 320)
+    height = max(height, 240)
+    return (
+        left + max(0, (right - left - width) // 2),
+        top + max(0, (bottom - top - height) // 2),
+        width, height,
+    )
+
+
+def _cleanup_mini_state(user32) -> None:
+    for hwnd in list(_mini_state):
+        if not user32.IsWindow(hwnd):
+            _mini_state.pop(hwnd, None)
+
+
+def is_mini() -> bool:
+    windows = _app_windows()
+    if not windows:
+        return False
+    user32 = _user32()
+    _cleanup_mini_state(user32)
+    return all(hwnd in _mini_state for hwnd in windows)
+
+
+def set_mini(enabled: bool, restore_rect: tuple[int, int, int, int] | None = None) -> bool:
+    """把套壳窗口切到右下角小窗，或恢复原位置与大小。"""
+    windows = _app_windows()
+    if not windows:
+        return False
+    user32 = _user32()
+    _cleanup_mini_state(user32)
+    if enabled:
+        left, top, right, bottom = _work_area(user32)
+        x = max(left, right - MINI_WIDTH - _MINI_MARGIN)
+        y = max(top, bottom - MINI_HEIGHT - _MINI_MARGIN)
+        for hwnd in windows:
+            if hwnd not in _mini_state:
+                if restore_rect is not None:
+                    _mini_state[hwnd] = restore_rect
+                else:
+                    rect = RECT()
+                    if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                        _mini_state[hwnd] = (
+                            rect.left, rect.top,
+                            rect.right - rect.left, rect.bottom - rect.top,
+                        )
+            user32.ShowWindow(hwnd, SW_RESTORE)
+            user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, MINI_WIDTH, MINI_HEIGHT,
+                                SWP_NOACTIVATE | SWP_SHOWWINDOW)
+    else:
+        for hwnd in windows:
+            rect = _mini_state.pop(hwnd, None)
+            if rect:
+                user32.SetWindowPos(hwnd, HWND_NOTOPMOST, *rect,
+                                    SWP_NOACTIVATE | SWP_SHOWWINDOW)
+    return True
+
+
+def toggle_mini() -> bool:
+    """切换小窗，返回切换后是否处于小窗状态。"""
+    enabled = not is_mini()
+    return set_mini(enabled) and enabled
+
+
+def wait_for_window(timeout: float = 10, proc: subprocess.Popen | None = None) -> bool:
+    deadline = time.time() + timeout
     while time.time() < deadline:
         if _app_window_open():
-            break
-        if proc.poll() is not None and time.time() > deadline - 10:
-            return
+            return True
+        if proc is not None and proc.poll() is not None and time.time() < deadline - 5:
+            return False
         time.sleep(0.2)
+    return False
+
+
+def wait_until_closed() -> None:
     while _app_window_open():
         time.sleep(0.5)
+
+
+def wait(proc: subprocess.Popen, url: str) -> None:
+    """阻塞直到套壳窗口关闭。Chromium 启动器会立即退出，因此按窗口判断。"""
+    if wait_for_window(15, proc):
+        wait_until_closed()
 
 
 def show() -> bool:

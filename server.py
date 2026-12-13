@@ -26,7 +26,7 @@ EXE_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).re
 WEB_ROOT = BUNDLE_DIR / "web"
 CONFIG_PATH = EXE_DIR / "config.json"
 
-DEFAULT_CONFIG = {"rules": {}, "input_rules": {}, "auto_apply": True, "auth": None}
+DEFAULT_CONFIG = {"rules": {}, "input_rules": {}, "auto_apply": True, "auth": None, "mini_window": False}
 SESSION_TTL = 7 * 24 * 3600
 SESSION_COOKIE = "sr_session"
 _applied_cache: dict[tuple[int, str], float] = {}
@@ -49,6 +49,7 @@ def load_config() -> dict:
             "input_rules": input_rules if isinstance(input_rules, dict) else {},
             "auto_apply": bool(data.get("auto_apply", True)),
             "auth": auth,
+            "mini_window": bool(data.get("mini_window", False)),
         }
     except (OSError, ValueError):
         return dict(DEFAULT_CONFIG)
@@ -69,7 +70,7 @@ cfg = load_config()
 
 
 def reset_auth() -> None:
-    """清除管理密码与登录会话；路由规则保持不变。"""
+    """清除管理密码与登录会话；路由规则与窗口模式保持不变。"""
     global cfg
     with _state_lock:
         cfg["auth"] = None
@@ -77,6 +78,14 @@ def reset_auth() -> None:
         _login_attempts.clear()
     save_config(cfg)
     print("[auth] 管理密码已重置；下次远程修改时需重新设置。")
+
+
+def set_mini_mode(enabled: bool) -> None:
+    """保存右下角小窗模式。"""
+    global cfg
+    with _state_lock:
+        cfg["mini_window"] = bool(enabled)
+    save_config(cfg)
 
 
 def _valid_device(device_id: str, devices: list[dict]) -> bool:
@@ -752,7 +761,7 @@ def main() -> None:
     for ip in ipv4_ips:
         print(f"  局域网地址: http://{ip}:{port}/")
     print("  本机访问无需登录；局域网/外网访问需管理密码，未登录只能查看。")
-    print("  托盘菜单可显示窗口、按地址显示浏览器、设置开机自启、重置管理密码、退出。")
+    print("  托盘菜单可显示窗口、右下角小窗、按地址显示浏览器、设置开机自启、重置管理密码、退出。")
     print("=" * 60)
 
     shutdown_event = threading.Event()
@@ -769,11 +778,23 @@ def main() -> None:
             return
         try:
             import shell
+            with _state_lock:
+                mini = bool(cfg.get("mini_window"))
             if shell.show():
+                if mini != shell.is_mini():
+                    shell.set_mini(mini)
                 return
-            proc = shell.launch(url)
+            proc = shell.launch(
+                url,
+                width=shell.MINI_WIDTH if mini else shell.NORMAL_WIDTH,
+                height=shell.MINI_HEIGHT if mini else shell.NORMAL_HEIGHT,
+                position=shell.mini_position() if mini else None,
+            )
             print(f"  已打开套壳窗口（{shell.find_browser()}）")
-            shell.wait(proc, url)
+            if shell.wait_for_window(15, proc):
+                if mini:
+                    shell.set_mini(True, restore_rect=shell.normal_rect())
+                shell.wait_until_closed()
         except Exception as exc:  # noqa: BLE001
             print(f"[shell] 套壳窗口启动失败: {exc}，改用浏览器。")
             webbrowser.open(url)
@@ -790,6 +811,32 @@ def main() -> None:
             open_browser()
         else:
             open_shell_window()
+
+    def toggle_mini_window() -> bool | None:
+        """切换并记忆小窗模式；返回切换后的状态供托盘更新勾选。"""
+        if shutdown_event.is_set():
+            return None
+        try:
+            import shell
+            with _state_lock:
+                current = bool(cfg.get("mini_window"))
+            target = not current
+            if not shell.window_open():
+                set_mini_mode(target)
+                if target:
+                    threading.Thread(target=open_shell_window, daemon=True).start()
+                    if shell.wait_for_window(10):
+                        shell.set_mini(True)
+                        print("[shell] 已打开右下角小窗")
+                        return True
+                return target
+            enabled = shell.toggle_mini()
+            set_mini_mode(enabled)
+            print(f"[shell] 已{'切换到右下角小窗' if enabled else '恢复窗口'}")
+            return enabled
+        except Exception as exc:  # noqa: BLE001
+            print(f"[shell] 切换小窗失败: {exc}")
+            return None
 
     if "--no-tray" not in sys.argv:
         try:
@@ -808,7 +855,9 @@ def main() -> None:
                 url,
                 on_exit=stop_server,
                 on_open=lambda: threading.Thread(target=open_shell_window, daemon=True).start(),
+                on_toggle_mini=toggle_mini_window,
                 on_reset_auth=reset_auth,
+                mini_mode=bool(cfg.get("mini_window")),
                 browser_items=browser_items,
             ), daemon=True).start()
         except Exception as exc:  # noqa: BLE001

@@ -4,5 +4,6 @@
   },
   "input_rules": {},
   "auto_apply": true,
-  "auth": null
+  "auth": null,
+  "mini_window": true
 }
