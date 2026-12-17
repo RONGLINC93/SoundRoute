@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import ctypes as C
-import math
 import os
 import struct
 import sys
@@ -130,19 +129,33 @@ _proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
 _state: dict = {"url": "", "on_exit": None, "on_open": None, "on_toggle_mini": None, "on_reset_auth": None, "on_toggle_mute": None, "get_mute_state": None, "mini_mode": False, "browser_items": [], "hwnd": None, "nid": None, "icon_deleted": False, "icon_bitmaps": []}
 
 
-def _speaker_pixel(x: float, y: float) -> bool:
-    if 1.5 <= x <= 4.5 and 5 <= y <= 11:
+def _filled_pixel(x: float, y: float) -> bool:
+    # 左侧扬声器
+    if 1 <= x <= 3 and 6 <= y <= 10:
         return True
-    if 4.5 <= x <= 8:
-        t = (x - 4.5) / 3.5
-        if 5 - 2 * t <= y <= 11 + 2 * t:
+    if 3 <= x <= 7:
+        t = (x - 3) / 4
+        if 6 - 2 * t <= y <= 10 + 2 * t:
             return True
-    dx, dy = x - 4.5, y - 8
-    if dx > 4 and abs(dy) <= dx * 0.6:
-        dist = math.hypot(dx, dy)
-        if abs(dist - 6.5) < 0.45 or abs(dist - 9) < 0.45:
+    # 右侧麦克风
+    if 10 <= x <= 13 and 3 <= y <= 9:
+        if not (x in (10, 13) and y in (3, 9)):
             return True
+    if 11 <= x <= 12 and 9 <= y <= 12:
+        return True
+    if 9 <= x <= 14 and 12 <= y <= 13:
+        return True
     return False
+
+
+def _icon_pixel(x: float, y: float) -> bool:
+    """只保留实心图形的外边缘，形成空心描边图标。"""
+    if not _filled_pixel(x, y):
+        return False
+    return (
+        not _filled_pixel(x - 1, y) or not _filled_pixel(x + 1, y)
+        or not _filled_pixel(x, y - 1) or not _filled_pixel(x, y + 1)
+    )
 
 
 def _icon_bits(w: int, h: int) -> bytes:
@@ -152,7 +165,7 @@ def _icon_bits(w: int, h: int) -> bytes:
         y = (py + 0.5) * 16 / h
         for px in range(w):
             x = (px + 0.5) * 16 / w
-            if _speaker_pixel(x, y):
+            if _icon_pixel(x, y):
                 idx = ((h - 1 - py) * w + px) * 4
                 xor[idx:idx + 4] = b"\xff\xff\xff\xff"
     stride = ((w + 31) // 32) * 4
