@@ -161,12 +161,12 @@ def _make_icon() -> W.HICON:
 def _autostart_command() -> str:
     exe = sys.executable
     if getattr(sys, "frozen", False):
-        return f'"{exe}"'
+        return f'"{exe}" --browser --no-browser'
     pythonw = os.path.join(os.path.dirname(exe), "pythonw.exe")
     if os.path.isfile(pythonw):
         exe = pythonw
     script = os.path.abspath(sys.argv[0])
-    return f'"{exe}" "{script}" --no-browser'
+    return f'"{exe}" "{script}" --browser --no-browser'
 
 
 def _is_autostart() -> bool:
