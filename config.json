@@ -5,5 +5,5 @@
   "input_rules": {},
   "auto_apply": true,
   "auth": null,
-  "mini_window": false
+  "mini_window": true
 }

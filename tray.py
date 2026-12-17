@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import ctypes as C
+import math
 import os
+import struct
 import sys
 import webbrowser
 import winreg
@@ -32,6 +34,7 @@ MF_STRING, MF_CHECKED, MF_SEPARATOR, MF_POPUP = 0x0, 0x8, 0x800, 0x10
 MF_DISABLED, MF_GRAYED = 0x2, 0x1
 TPM_LEFTALIGN, TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0, 0x2, 0x100
 PS_SOLID = 0
+SM_CXSMICON, SM_CYSMICON = 49, 50
 MB_YESNO, MB_ICONWARNING, MB_DEFBUTTON2, IDYES = 0x4, 0x30, 0x100, 6
 
 ID_OPEN, ID_MINI, ID_AUTOSTART, ID_RESET_AUTH, ID_EXIT, ID_MUTE = 1001, 1002, 1003, 1004, 1005, 1006
@@ -91,6 +94,7 @@ _proto(gdi32.CreatePen, [C.c_int, C.c_int, W.COLORREF], W.HPEN)
 _proto(user32.FillRect, [W.HDC, C.POINTER(RECT), W.HBRUSH], C.c_int)
 _proto(gdi32.Rectangle, [W.HDC, C.c_int, C.c_int, C.c_int, C.c_int], C.c_int)
 _proto(gdi32.Polygon, [W.HDC, C.POINTER(POINT), C.c_int], C.c_int)
+_proto(gdi32.Arc, [W.HDC, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int, C.c_int], W.BOOL)
 _proto(gdi32.CreateBitmap, [C.c_int, C.c_int, C.c_uint, C.c_uint, C.c_void_p], W.HBITMAP)
 _proto(gdi32.DeleteObject, [W.HGDIOBJ], C.c_int)
 _proto(gdi32.DeleteDC, [W.HDC], C.c_int)
@@ -99,7 +103,10 @@ _proto(kernel32.GetModuleHandleW, [W.LPCWSTR], W.HMODULE)
 _proto(user32.IsWindow, [W.HWND], W.BOOL)
 _proto(user32.GetDC, [W.HWND], W.HDC)
 _proto(user32.ReleaseDC, [W.HWND, W.HDC], C.c_int)
+_proto(user32.GetSystemMetrics, [C.c_int], C.c_int)
 _proto(user32.CreateIconIndirect, [C.POINTER(ICONINFO)], W.HICON)
+_proto(user32.CreateIconFromResourceEx,
+       [C.POINTER(C.c_byte), W.DWORD, W.BOOL, W.DWORD, C.c_int, C.c_int, W.UINT], W.HICON)
 _proto(user32.DestroyIcon, [W.HICON], W.BOOL)
 _proto(user32.RegisterClassW, [C.POINTER(WNDCLASSW)], W.ATOM)
 _proto(user32.CreateWindowExW, [W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD, C.c_int, C.c_int,
@@ -123,39 +130,47 @@ _proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
 _state: dict = {"url": "", "on_exit": None, "on_open": None, "on_toggle_mini": None, "on_reset_auth": None, "on_toggle_mute": None, "get_mute_state": None, "mini_mode": False, "browser_items": [], "hwnd": None, "nid": None, "icon_deleted": False, "icon_bitmaps": []}
 
 
+def _speaker_pixel(x: float, y: float) -> bool:
+    if 1.5 <= x <= 4.5 and 5 <= y <= 11:
+        return True
+    if 4.5 <= x <= 8:
+        t = (x - 4.5) / 3.5
+        if 5 - 2 * t <= y <= 11 + 2 * t:
+            return True
+    dx, dy = x - 4.5, y - 8
+    if dx > 4 and abs(dy) <= dx * 0.6:
+        dist = math.hypot(dx, dy)
+        if abs(dist - 6.5) < 0.45 or abs(dist - 9) < 0.45:
+            return True
+    return False
+
+
+def _icon_bits(w: int, h: int) -> bytes:
+    """构造 32bpp BGRA 图标资源，背景 alpha=0，扬声器 alpha=255。"""
+    xor = bytearray(w * h * 4)
+    for py in range(h):
+        y = (py + 0.5) * 16 / h
+        for px in range(w):
+            x = (px + 0.5) * 16 / w
+            if _speaker_pixel(x, y):
+                idx = ((h - 1 - py) * w + px) * 4
+                xor[idx:idx + 4] = b"\xff\xff\xff\xff"
+    stride = ((w + 31) // 32) * 4
+    and_mask = bytearray(stride * h)
+    header = struct.pack(
+        "<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0,
+        len(xor) + len(and_mask), 0, 0, 0, 0,
+    )
+    return header + bytes(xor) + bytes(and_mask)
+
+
 def _make_icon() -> W.HICON:
-    """用 GDI 画一个蓝色圆角底的白色扬声器图标，无需外部资源文件。"""
-    screen = user32.GetDC(None)
-    memdc = gdi32.CreateCompatibleDC(screen)
-    bmp = gdi32.CreateCompatibleBitmap(screen, 32, 32)
-    old_bmp = gdi32.SelectObject(memdc, bmp)
-    try:
-        # CreateIconIndirect 只是引用位图，需在销毁图标后才能释放
-        _state["icon_bitmaps"].extend([bmp])
-        brush = gdi32.CreateSolidBrush(0xFF8C5B)  # COLORREF = BGR，对应 #5B8CFF
-        user32.FillRect(memdc, C.byref(RECT(0, 0, 32, 32)), brush)
-        gdi32.DeleteObject(brush)
-
-        white = gdi32.CreateSolidBrush(0xFFFFFF)
-        gdi32.SelectObject(memdc, white)
-        gdi32.Rectangle(memdc, 6, 13, 11, 19)
-        points = (POINT * 4)(POINT(11, 13), POINT(19, 7), POINT(19, 25), POINT(11, 19))
-        gdi32.Polygon(memdc, points, 4)
-        pen = gdi32.CreatePen(PS_SOLID, 2, 0xFFFFFF)
-        old_pen = gdi32.SelectObject(memdc, pen)
-        gdi32.Rectangle(memdc, 21, 13, 23, 19)
-        gdi32.SelectObject(memdc, old_pen)
-        gdi32.DeleteObject(pen)
-        gdi32.DeleteObject(white)
-
-        mask = gdi32.CreateBitmap(32, 32, 1, 1, None)
-        _state["icon_bitmaps"].append(mask)
-        info = ICONINFO(fIcon=1, xHotspot=0, yHotspot=0, hbmMask=mask, hbmColor=bmp)
-        return user32.CreateIconIndirect(C.byref(info))
-    finally:
-        gdi32.SelectObject(memdc, old_bmp)
-        gdi32.DeleteDC(memdc)
-        user32.ReleaseDC(None, screen)
+    """用带 alpha 的 32bpp 资源创建 Win10 风格透明底单色扬声器图标。"""
+    w = user32.GetSystemMetrics(SM_CXSMICON) or 16
+    h = user32.GetSystemMetrics(SM_CYSMICON) or w
+    bits = _icon_bits(w, h)
+    buf = (C.c_byte * len(bits)).from_buffer_copy(bits)
+    return user32.CreateIconFromResourceEx(buf, len(bits), 1, 0x00030000, w, h, 0)
 
 
 def _autostart_command() -> str:
