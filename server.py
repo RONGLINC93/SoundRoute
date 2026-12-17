@@ -32,6 +32,7 @@ SESSION_COOKIE = "sr_session"
 _applied_cache: dict[tuple[int, str], float] = {}
 _applied_input_cache: dict[tuple[int, str], float] = {}
 _state_lock = threading.Lock()
+_shell_open_lock = threading.Lock()
 _sessions: dict[str, float] = {}
 _login_attempts: dict[str, tuple[int, float]] = {}
 
@@ -808,8 +809,13 @@ def main() -> None:
         """打开（或重新打开）套壳窗口；关闭窗口只停留在托盘，不退出服务。"""
         if shutdown_event.is_set():
             return
+        if not _shell_open_lock.acquire(blocking=False):
+            return
+        shell = None
+        wait_for_close = False
         try:
-            import shell
+            import shell as shell_module
+            shell = shell_module
             with _state_lock:
                 mini = bool(cfg.get("mini_window"))
             if shell.show():
@@ -826,10 +832,14 @@ def main() -> None:
             if shell.wait_for_window(15, proc):
                 if mini:
                     shell.set_mini(True, restore_rect=shell.normal_rect())
-                shell.wait_until_closed()
+                wait_for_close = True
         except Exception as exc:  # noqa: BLE001
             print(f"[shell] 套壳窗口启动失败: {exc}，改用浏览器。")
             webbrowser.open(url)
+        finally:
+            _shell_open_lock.release()
+        if wait_for_close and shell is not None:
+            shell.wait_until_closed()
         if "--no-tray" in sys.argv:
             stop_server()
 

@@ -1,6 +1,6 @@
 """Windows 系统托盘图标与菜单（仅依赖 Python 标准库 ctypes）。
 
-菜单：显示窗口、右下角小窗开关、显示浏览器的地址子菜单、开机自启开关、重置管理密码、退出；双击托盘图标重新打开窗口。必须在主线程调用 show()，
+菜单：显示窗口、右下角小窗开关、静音开关、显示浏览器的地址子菜单、开机自启开关、重置管理密码、退出；单击托盘图标重新打开窗口。必须在主线程调用 show()，
 因为它运行 Windows 消息循环；回调 on_exit 在另一个线程停止 HTTP 服务。
 """
 
@@ -23,7 +23,7 @@ WM_COMMAND = 0x0111
 WM_DESTROY = 0x0002
 WM_CLOSE = 0x0010
 WM_RBUTTONUP = 0x0205
-WM_LBUTTONDBLCLK = 0x0203
+WM_LBUTTONUP = 0x0202
 WM_APP = 0x8000
 WM_TRAYMSG = WM_APP + 1
 
@@ -326,7 +326,7 @@ def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> 
             user32.SetForegroundWindow(hwnd)
             _handle_command(_show_menu(hwnd, pt.x, pt.y), hwnd)
             user32.PostMessageW(hwnd, WM_NULL, 0, 0)
-        elif event == WM_LBUTTONDBLCLK:
+        elif event == WM_LBUTTONUP:
             _handle_command(ID_OPEN, hwnd)
         return 0
     if msg == WM_COMMAND:
