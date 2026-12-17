@@ -45,7 +45,12 @@
             <h2>输出设备 <span id="deviceCount" class="count">0</span></h2>
             <p>点击设备，把当前所有音频会话切换到该设备</p>
           </div>
-          <div class="live-dot"><i></i>实时检测</div>
+          <div class="panel-tools">
+            <button id="muteAllOutputBtn" class="icon-btn mute-all-btn" title="全部静音" aria-label="全部静音">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <div class="live-dot"><i></i>实时检测</div>
+          </div>
         </div>
         <div id="deviceGrid" class="device-grid">
           <div class="skeleton"></div>
@@ -59,6 +64,11 @@
           <div>
             <h2>输入设备 <span id="inputCount" class="count">0</span></h2>
             <p>点击设备，把当前所有使用麦克风的音频会话切换到该设备</p>
+          </div>
+          <div class="panel-tools">
+            <button id="muteAllInputBtn" class="icon-btn mute-all-btn" title="全部静音" aria-label="全部静音">
+              <svg viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
           </div>
         </div>
         <div id="inputGrid" class="device-grid">

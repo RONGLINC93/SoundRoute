@@ -12,6 +12,8 @@
   const refreshBtn = $("#refreshBtn");
   const autoApply = $("#autoApply");
   const appCount = $("#appCount");
+  const muteAllOutputBtn = $("#muteAllOutputBtn");
+  const muteAllInputBtn = $("#muteAllInputBtn");
   const authBadge = $("#authBadge");
   const authBtn = $("#authBtn");
   const authOverlay = $("#authOverlay");
@@ -157,6 +159,22 @@
     openAuth(authConfigured ? "login" : "setup");
   });
 
+  function renderMuteAllButtons() {
+    const groups = [
+      [muteAllOutputBtn, state?.devices || [], volumeSvg],
+      [muteAllInputBtn, state?.input_devices || [], micSvg],
+    ];
+    for (const [btn, devices, icon] of groups) {
+      const allMuted = devices.length > 0 && devices.every((d) => d.muted);
+      const label = allMuted ? "取消静音" : "全部静音";
+      btn.innerHTML = icon(allMuted);
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+      btn.classList.toggle("muted", allMuted);
+      btn.disabled = !devices.length;
+    }
+  }
+
   async function load(showSpinner = false) {
     if (showSpinner) refreshBtn.classList.add("spin");
     try {
@@ -164,6 +182,7 @@
       state = data;
       setStatus(true, `${data.devices.length} 个输出设备 · ${(data.input_devices || []).length} 个输入设备 · ${data.sessions.length} 个音频会话`);
       autoApply.checked = !!data.auto_apply;
+      renderMuteAllButtons();
       renderDevices();
       renderInputDevices();
       renderApps();
@@ -174,6 +193,29 @@
       refreshBtn.classList.remove("spin");
     }
   }
+
+  async function setAllDevicesMuted(kind) {
+    if (busy || !state) return;
+    const output = kind === "output";
+    const devices = output ? (state.devices || []) : (state.input_devices || []);
+    if (!devices.length) return;
+    const muted = !devices.every((d) => d.muted);
+    busy = true;
+    try {
+      for (const dev of devices) {
+        await api("/api/device-volume", { device_id: dev.id, muted });
+      }
+      toast(`${output ? "输出" : "输入"}设备已${muted ? "全部静音" : "取消静音"}`, "success");
+      await load();
+    } catch (err) {
+      toast(`${output ? "输出" : "输入"}设备静音设置失败：${escapeHtml(err.message)}`, "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  muteAllOutputBtn.addEventListener("click", () => setAllDevicesMuted("output"));
+  muteAllInputBtn.addEventListener("click", () => setAllDevicesMuted("input"));
 
   function speakerSvg() {
     return '<svg viewBox="0 0 24 24" fill="none"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';

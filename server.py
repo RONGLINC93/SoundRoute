@@ -88,6 +88,38 @@ def set_mini_mode(enabled: bool) -> None:
     save_config(cfg)
 
 
+def _output_devices() -> list[dict]:
+    with _state_lock:
+        state = audio.snapshot()
+    return state.get("devices") or []
+
+
+def get_mute_state() -> bool:
+    devices = _output_devices()
+    return bool(devices) and all(bool(d.get("muted")) for d in devices)
+
+
+def toggle_mute() -> bool | None:
+    """切换所有输出设备静音，返回切换后的状态。"""
+    devices = _output_devices()
+    if not devices:
+        return None
+    target = not all(bool(d.get("muted")) for d in devices)
+    failed = 0
+    for dev in devices:
+        try:
+            result = audio.api_device_volume(dev["id"], None, target)
+        except Exception:  # noqa: BLE001
+            failed += 1
+        else:
+            if not result.get("ok"):
+                failed += 1
+    if failed:
+        print(f"[audio] 批量静音有 {failed} 个设备失败")
+        return None
+    return target
+
+
 def _valid_device(device_id: str, devices: list[dict]) -> bool:
     return any(d["id"] == device_id for d in devices)
 
@@ -761,7 +793,7 @@ def main() -> None:
     for ip in ipv4_ips:
         print(f"  局域网地址: http://{ip}:{port}/")
     print("  本机访问无需登录；局域网/外网访问需管理密码，未登录只能查看。")
-    print("  托盘菜单可显示窗口、右下角小窗、按地址显示浏览器、设置开机自启、重置管理密码、退出。")
+    print("  托盘菜单可显示窗口、右下角小窗、静音、按地址显示浏览器、设置开机自启、重置管理密码、退出。")
     print("=" * 60)
 
     shutdown_event = threading.Event()
@@ -788,7 +820,7 @@ def main() -> None:
                 url,
                 width=shell.MINI_WIDTH if mini else shell.NORMAL_WIDTH,
                 height=shell.MINI_HEIGHT if mini else shell.NORMAL_HEIGHT,
-                position=shell.mini_position() if mini else None,
+                position=shell.mini_position() if mini else shell.normal_position(),
             )
             print(f"  已打开套壳窗口（{shell.find_browser()}）")
             if shell.wait_for_window(15, proc):
@@ -857,6 +889,8 @@ def main() -> None:
                 on_open=lambda: threading.Thread(target=open_shell_window, daemon=True).start(),
                 on_toggle_mini=toggle_mini_window,
                 on_reset_auth=reset_auth,
+                on_toggle_mute=toggle_mute,
+                get_mute_state=get_mute_state,
                 mini_mode=bool(cfg.get("mini_window")),
                 browser_items=browser_items,
             ), daemon=True).start()

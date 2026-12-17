@@ -34,7 +34,7 @@ TPM_LEFTALIGN, TPM_RIGHTBUTTON, TPM_RETURNCMD = 0x0, 0x2, 0x100
 PS_SOLID = 0
 MB_YESNO, MB_ICONWARNING, MB_DEFBUTTON2, IDYES = 0x4, 0x30, 0x100, 6
 
-ID_OPEN, ID_MINI, ID_AUTOSTART, ID_RESET_AUTH, ID_EXIT = 1001, 1002, 1003, 1004, 1005
+ID_OPEN, ID_MINI, ID_AUTOSTART, ID_RESET_AUTH, ID_EXIT, ID_MUTE = 1001, 1002, 1003, 1004, 1005, 1006
 BROWSER_CMD_BASE = 2000
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 APP_NAME = "SoundRoute"
@@ -120,7 +120,7 @@ _proto(user32.DestroyMenu, [W.HMENU], W.BOOL)
 _proto(user32.MessageBoxW, [W.HWND, W.LPCWSTR, W.LPCWSTR, W.UINT], C.c_int)
 _proto(shell32.Shell_NotifyIconW, [W.DWORD, C.POINTER(NOTIFYICONDATAW)], W.BOOL)
 
-_state: dict = {"url": "", "on_exit": None, "on_open": None, "on_toggle_mini": None, "on_reset_auth": None, "mini_mode": False, "browser_items": [], "hwnd": None, "nid": None, "icon_deleted": False, "icon_bitmaps": []}
+_state: dict = {"url": "", "on_exit": None, "on_open": None, "on_toggle_mini": None, "on_reset_auth": None, "on_toggle_mute": None, "get_mute_state": None, "mini_mode": False, "browser_items": [], "hwnd": None, "nid": None, "icon_deleted": False, "icon_bitmaps": []}
 
 
 def _make_icon() -> W.HICON:
@@ -182,6 +182,16 @@ def _is_mini() -> bool:
     return bool(_state.get("mini_mode", False))
 
 
+def _is_muted() -> bool:
+    callback = _state.get("get_mute_state")
+    if callback:
+        try:
+            return bool(callback())
+        except Exception:  # noqa: BLE001
+            return False
+    return False
+
+
 def _set_autostart(enabled: bool) -> None:
     try:
         if enabled:
@@ -199,6 +209,8 @@ def _show_menu(hwnd: W.HWND, x: int, y: int) -> int:
     user32.AppendMenuW(menu, MF_STRING, ID_OPEN, "显示窗口")
     mini_flags = MF_STRING | (MF_CHECKED if _is_mini() else 0)
     user32.AppendMenuW(menu, mini_flags, ID_MINI, "右下角小窗")
+    mute_flags = MF_STRING | (MF_CHECKED if _is_muted() else 0)
+    user32.AppendMenuW(menu, mute_flags, ID_MUTE, "静音")
 
     browser_menu = user32.CreatePopupMenu()
     browser_items = _state.get("browser_items", [])
@@ -233,6 +245,10 @@ def _handle_command(cmd: int, hwnd: W.HWND) -> None:
         result = callback() if callback else None
         if result is not None:
             _state["mini_mode"] = bool(result)
+    elif cmd == ID_MUTE:
+        callback = _state.get("on_toggle_mute")
+        if callback:
+            callback()
     elif BROWSER_CMD_BASE <= cmd < BROWSER_CMD_BASE + len(_state.get("browser_items", [])):
         target = _state["browser_items"][cmd - BROWSER_CMD_BASE][1]
         if target:
@@ -299,13 +315,15 @@ def _wnd_proc(hwnd: W.HWND, msg: W.UINT, wparam: W.WPARAM, lparam: W.LPARAM) -> 
 
 
 def show(url: str, on_exit=None, on_open=None, on_toggle_mini=None, on_reset_auth=None,
-         mini_mode: bool = False, browser_items: list[tuple[str, str]] | None = None) -> None:
+         on_toggle_mute=None, get_mute_state=None, mini_mode: bool = False,
+         browser_items: list[tuple[str, str]] | None = None) -> None:
     """创建托盘图标并运行消息循环，直到用户选择「退出」。"""
     if browser_items is None:
         host_port = url.split("//", 1)[-1].rstrip("/")
         browser_items = [(host_port, url)]
     _state.update(url=url, on_exit=on_exit, on_open=on_open, on_toggle_mini=on_toggle_mini,
-                  on_reset_auth=on_reset_auth, mini_mode=bool(mini_mode), browser_items=browser_items)
+                  on_reset_auth=on_reset_auth, on_toggle_mute=on_toggle_mute,
+                  get_mute_state=get_mute_state, mini_mode=bool(mini_mode), browser_items=browser_items)
 
     wc = WNDCLASSW()
     wc.style = 0

@@ -155,19 +155,27 @@ def mini_position() -> tuple[int, int]:
 
 
 def normal_rect() -> tuple[int, int, int, int]:
-    """返回普通窗口的默认矩形，用于从启动时的小窗恢复。"""
+    """返回普通窗口矩形，按整个屏幕居中。"""
     if sys.platform != "win32":
         return 0, 0, NORMAL_WIDTH, NORMAL_HEIGHT
-    left, top, right, bottom = _work_area(_user32())
-    width = min(NORMAL_WIDTH, right - left - 20)
-    height = min(NORMAL_HEIGHT, bottom - top - 20)
+    user32 = _user32()
+    screen_w = user32.GetSystemMetrics(0)
+    screen_h = user32.GetSystemMetrics(1)
+    width = min(NORMAL_WIDTH, screen_w - 20)
+    height = min(NORMAL_HEIGHT, screen_h - 20)
     width = max(width, 320)
     height = max(height, 240)
     return (
-        left + max(0, (right - left - width) // 2),
-        top + max(0, (bottom - top - height) // 2),
+        max(0, (screen_w - width) // 2),
+        max(0, (screen_h - height) // 2),
         width, height,
     )
+
+
+def normal_position() -> tuple[int, int]:
+    """返回普通窗口在屏幕正中间的初始位置。"""
+    x, y, _, _ = normal_rect()
+    return x, y
 
 
 def _cleanup_mini_state(user32) -> None:
